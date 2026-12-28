@@ -1,0 +1,17 @@
+{
+  "name": "Monster School Infinite Parkour",
+  "short_name": "MS Parkour",
+  "description": "Infinite 3D parkour with Monster School students.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#87c8f0",
+  "theme_color": "#3f8f2f",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

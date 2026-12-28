@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Monster School Infinite Parkour</title>
+<meta name="description" content="Monster School Infinite Parkour — Endless 3D Roblox-style obby parkour with Monster School students.">
+<meta name="theme-color" content="#3f8f2f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MS Parkour">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="game"></div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-left">
+    <div class="chip chip-stage" id="hudStage"><span class="chip-ico">🚩</span><span>Stage</span> <b id="stageVal">1</b></div>
+    <div class="chip" id="hudDist"><span class="chip-ico">🏁</span><span id="distVal">0</span><small>m</small></div>
+    <div class="chip" id="hudCoins"><span class="chip-ico">🪙</span><span id="coinVal">0</span></div>
+    <div class="chip chip-biome" id="biomeChip"><span id="biomeVal">Schoolyard</span></div>
+  </div>
+  <div class="hud-right">
+    <button class="icon-btn" id="btnCheckpoint" title="Return to Checkpoint (Home)" aria-label="checkpoint">🚩</button>
+    <button class="icon-btn" id="btnMute" aria-label="sound">🔊</button>
+    <button class="icon-btn meme-btn" id="btnHudMemes" aria-label="memes">😂 <span>MEMES</span></button>
+    <button class="icon-btn" id="btnPause" aria-label="pause">⏸</button>
+  </div>
+  <div id="powerBadge" class="hidden"></div>
+</div>
+
+<!-- Touch controls (shown only on touch devices) -->
+<div id="touch" class="hidden">
+  <div class="joy-zone" id="joyZone">
+    <div class="joy-base" id="joyBase">
+      <div class="joy-arrows"><span class="ja-u">▲</span><span class="ja-d">▼</span><span class="ja-l">◀</span><span class="ja-r">▶</span></div>
+      <div class="joy-stick" id="joyStick"></div>
+    </div>
+  </div>
+  <div class="touch-right" id="touchRight">
+    <div class="btn-col">
+      <div class="btn-row">
+        <button class="tbtn tbtn-fly" id="btnFlyUp" aria-label="fly up"><span>▲</span><small>UP</small></button>
+        <button class="tbtn tbtn-fly" id="btnFlyDown" aria-label="fly down"><span>▼</span><small>DOWN</small></button>
+        <button class="tbtn tbtn-small" id="btnFlyToggle" aria-label="fly"><span>🪽</span><small>FLY</small></button>
+        <button class="tbtn tbtn-small" id="btnBlock" aria-label="block"><span>🧱</span><small id="blockLbl">BLOCK</small></button>
+        <button class="tbtn tbtn-bottle" id="btnBottle" aria-label="bottle flip"><span>🍾</span><small>BOTTLE<br>FLIP</small></button>
+      </div>
+      <div class="btn-row">
+        <button class="tbtn tbtn-ability" id="btnAbility" aria-label="ability">
+          <span class="ab-ico" id="abIco">💥</span>
+          <span class="ab-name" id="abName">ABILITY</span>
+          <span class="ab-cd" id="abCd"></span>
+        </button>
+        <button class="tbtn tbtn-run" id="btnRun" aria-label="run"><span>»»</span><small id="runLbl">RUN</small></button>
+        <button class="tbtn tbtn-jump" id="btnJump" aria-label="jump"><span>▲</span><small id="jumpLbl">JUMP</small></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Herobrine power picker -->
+<div id="heroPowers" class="hidden">
+  <div class="hero-title">⚡ HEROBRINE POWERS</div>
+  <div class="hero-grid" id="heroGrid"></div>
+</div>
+<div id="bottleCount" class="hidden"></div>
+
+<div id="hint" class="hidden"></div>
+<div id="toast"></div>
+<div id="speech" class="hidden"><div class="speech-bubble"><span id="speechWho"></span><b id="speechText"></b></div></div>
+<div id="biomeBanner" class="hidden"></div>
+
+<!-- Main menu -->
+<div id="menu" class="screen">
+  <div class="menu-top">
+    <button class="icon-btn" id="menuMute" aria-label="sound">🔊</button>
+  </div>
+  <div class="title-wrap">
+    <div class="title-small">MONSTER SCHOOL</div>
+    <h1 class="title-big">INFINITE<br>PARKOUR</h1>
+    <div class="title-sub" id="menuSub"></div>
+  </div>
+  <div class="menu-buttons">
+    <button class="btn btn-play" id="btnPlay">▶ <span data-t="play"></span></button>
+    <div class="menu-row">
+      <button class="btn" id="btnChars">🧟 <span data-t="characters"></span></button>
+      <button class="btn" id="btnMusic">🎵 <span data-t="music"></span></button>
+      <button class="btn" id="btnMemes">😂 <span data-t="memes"></span></button>
+      <button class="btn" id="btnControls">⚙ <span data-t="controls"></span></button>
+    </div>
+  </div>
+  <div class="menu-stats">
+    <div class="chip"><span class="chip-ico">🚩</span><span data-t="bestStage"></span>: <b id="menuBestStage">1</b></div>
+    <div class="chip"><span class="chip-ico">🏆</span><span data-t="best"></span>: <b id="menuBest">0</b> m</div>
+    <div class="chip"><span class="chip-ico">🪙</span><span data-t="totalCoins"></span>: <b id="menuCoins">0</b></div>
+    <div class="chip" id="menuCharChip"><span data-t="character"></span>: <b id="menuChar">Wither Skeleton</b></div>
+  </div>
+  <div class="menu-foot" id="menuFoot"></div>
+</div>
+
+<!-- Characters -->
+<div id="chars" class="screen overlay hidden">
+  <div class="panel panel-chars">
+    <div class="panel-head"><h2 data-t="chooseCharacter"></h2><button class="icon-btn close" data-close="chars">✕</button></div>
+    <div class="char-layout">
+      <div class="char-grid" id="charGrid"></div>
+      <div class="char-info">
+        <div class="char-preview" id="charPreview"><canvas id="charPreviewCanvas"></canvas><div class="char-preview-tag" id="charPreviewTag"></div></div>
+        <div class="char-name" id="charName"></div>
+        <div class="char-ability"><span id="charAbIco"></span> <b id="charAbName"></b></div>
+        <div class="char-desc" id="charAbDesc"></div>
+        <button class="btn btn-play" id="charSelect"><span data-t="select"></span> ✓</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Music -->
+<div id="music" class="screen overlay hidden">
+  <div class="panel">
+    <div class="panel-head"><h2>🎵 <span data-t="musicTitle"></span></h2><button class="icon-btn close" data-close="music">✕</button></div>
+    <div class="music-list" id="musicList"></div>
+    <div class="music-upload">
+      <label class="btn btn-small" for="musicFile">📁 <span data-t="uploadMusic"></span></label>
+      <input type="file" id="musicFile" accept="audio/*" multiple hidden>
+      <div class="upload-list" id="uploadList"></div>
+    </div>
+    <div class="music-actions">
+      <button class="btn btn-small" id="musicStop">⏹ <span data-t="stopMusic"></span></button>
+      <label class="vol"><span data-t="volume"></span> <input type="range" id="volRange" min="0" max="100" value="70"></label>
+    </div>
+    <div class="now-playing" id="nowPlaying"></div>
+  </div>
+</div>
+
+<!-- Memes -->
+<div id="memes" class="screen overlay hidden">
+  <div class="panel">
+    <div class="panel-head"><h2>😂 MEMES</h2><button class="icon-btn close" data-close="memes">✕</button></div>
+    <div class="meme-list" id="memeList"></div>
+    <label class="check"><input type="checkbox" id="voiceChk" checked> <span data-t="voice"></span></label>
+  </div>
+</div>
+
+<!-- Controls / Keybinds -->
+<div id="controls" class="screen overlay hidden">
+  <div class="panel panel-controls">
+    <div class="panel-head"><h2>⚙ <span data-t="controlsTitle"></span></h2><button class="icon-btn close" data-close="controls">✕</button></div>
+    <div class="controls-note" data-t="controlsNote"></div>
+    <div class="keybind-grid" id="keybindGrid"></div>
+    <div class="controls-extra">
+      <div class="ctrl-box">
+        <b>🖱 Mouse (Desktop)</b>
+        <div>Drag on screen to rotate camera · Scroll wheel to zoom</div>
+      </div>
+      <div class="ctrl-box">
+        <b>📱 Phone / Tablet</b>
+        <div>Left joystick: move anywhere · Right buttons: Jump, Run, Ability, Bottle Flip · UP / DOWN while flying · Drag screen: rotate camera</div>
+      </div>
+    </div>
+    <div class="controls-actions">
+      <button class="btn btn-small" id="btnResetKeys">↺ <span data-t="resetKeys"></span></button>
+      <button class="btn btn-small btn-play-sm" data-close="controls">✓ DONE</button>
+    </div>
+  </div>
+</div>
+
+<!-- Pause -->
+<div id="pause" class="screen overlay hidden">
+  <div class="panel panel-small">
+    <h2 class="pause-title">⏸ <span data-t="paused"></span></h2>
+    <div class="pause-stats" id="pauseStats"></div>
+    <button class="btn btn-play" id="btnResume">▶ <span data-t="resume"></span></button>
+    <button class="btn" id="btnPauseCheckpoint">🚩 <span data-t="toCheckpoint"></span></button>
+    <button class="btn" id="btnPauseRestart">↻ <span data-t="restart"></span></button>
+    <div class="menu-row">
+      <button class="btn btn-small" id="btnPauseChars">🧟 <span data-t="characters"></span></button>
+      <button class="btn btn-small" id="btnPauseMusic">🎵 <span data-t="music"></span></button>
+      <button class="btn btn-small" id="btnPauseMemes">😂 <span data-t="memes"></span></button>
+      <button class="btn btn-small" id="btnPauseControls">⚙ <span data-t="controls"></span></button>
+    </div>
+    <button class="btn btn-small" id="btnPauseMenu">🏠 <span data-t="mainMenu"></span></button>
+  </div>
+</div>
+
+<!-- WASTED (brief checkpoint respawn banner) -->
+<div id="wasted" class="screen hidden">
+  <div class="wasted-text">WASTED</div>
+  <div class="wasted-reason" id="wastedReason"></div>
+  <div class="wasted-stats">
+    <div class="chip"><span class="chip-ico">🚩</span>Stage <b id="wStage">1</b></div>
+    <div class="chip"><span class="chip-ico">🏁</span><span data-t="distance"></span>: <b id="wDist">0</b> m</div>
+    <div class="chip"><span class="chip-ico">🪙</span><b id="wCoins">0</b></div>
+  </div>
+  <div class="wasted-buttons">
+    <button class="btn btn-play" id="btnRespawn">🚩 RESPAWN AT CHECKPOINT</button>
+  </div>
+  <div class="wasted-tip" id="wastedTip"></div>
+</div>
+
+<script type="module" src="js/game.js"></script>
+</body>
+</html>
