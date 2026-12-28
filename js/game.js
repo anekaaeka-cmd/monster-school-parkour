@@ -88,7 +88,7 @@ const T = {
     biomes: ['Schoolyard', 'Classroom', 'Enchanted Forest', 'Desert Temple', 'Snowy Peaks', 'The Nether', 'The End'],
     ab: {
       Ghast: ['FIREBALL', 'Always flies! Move up and down with UP / DOWN (Space / C). Ability: shoots a fireball that clears hazards ahead. Everyone can do a BOTTLE FLIP!'],
-      Creeper: ['EXPLODE', 'Hops instead of walking! Ability EXPLODE: a huge explosive jump. Creeper blows up, its head flies far forward and stops, then Creeper reassembles there!'],
+      Creeper: ['EXPLODE', 'Walks normally, with a cute hopping bounce! Ability EXPLODE: a huge explosive jump. Creeper blows up, its head flies far forward and stops, then Creeper reassembles there!'],
       'Zombie Pigman': ['No special ability', 'Zombie Pigman has no special ability, but can do a cool BOTTLE FLIP and wear pixel sunglasses!'],
       'Wither Skeleton': ['HACK', 'Can fly (FLY button or V). Ability HACK: eyes turn green, hazards turn off and green hack blocks appear! Can flip 10 bottles!'],
       Slime: ['SIZE', 'High jumps! Ability SIZE: changes between normal, BIG and small. Boing!'],
@@ -150,6 +150,8 @@ const AudioSys = {
     this.sfxGain.gain.value = 0.9;
     if (this.customAudio) this.customAudio.muted = this.muted;
     if (this.customAudio) this.customAudio.volume = this.volume;
+    this.syncFileVolume();
+    if (!this.muted && this.fileAudio && this.fileAudio.paused && /^music[1-9]$/.test(this.track) && this.unlockedMusic) this.playFileTrack(this.track);
   },
   setMuted(m) { this.muted = m; store.set('muted', m); this.apply(); updateMuteIcons(); },
   tone(freq, time, dur, type = 'square', vol = 0.2, dest = null, slide = 0) {
@@ -200,19 +202,71 @@ const AudioSys = {
       case 'meme': this.tone(440, n, 0.1, 'square', 0.1); this.tone(660, n + 0.1, 0.12, 'square', 0.1); break;
     }
   },
+  fileAudio: null, fileSrc: '', duckUntil: 0, unlockedMusic: false,
+  musicUrl(file) {
+    const emb = window.__MSP_AUDIO;
+    if (emb && emb[file]) return emb[file];
+    if (emb) return 'monster-school-parkour/audio/' + file;
+    return 'audio/' + file;
+  },
+  normalizeTrack() {
+    const legacy = { school: 'music1', nether: 'music2', end: 'music3', chill: 'music4' };
+    if (legacy[this.track]) this.track = legacy[this.track];
+  },
+  ensureFileAudio() {
+    if (this.fileAudio) return this.fileAudio;
+    const a = new Audio();
+    a.loop = true;
+    a.preload = 'none';
+    a.playsInline = true;
+    this.fileAudio = a;
+    return a;
+  },
+  musicLevel() {
+    if (this.muted) return 0;
+    let v = this.volume * 0.72;
+    if (typeof G !== 'undefined' && G && G.state === 'wasted') v *= 0.28;
+    else if (performance.now() < this.duckUntil) v *= 0.28;
+    return Math.max(0, Math.min(1, v));
+  },
+  syncFileVolume() {
+    const a = this.fileAudio;
+    if (!a) return;
+    a.muted = this.muted;
+    a.volume = this.musicLevel();
+    if (this.muted && !a.paused) a.pause();
+  },
+  playFileTrack(id) {
+    const n = id.replace('music', '');
+    const file = 'music-' + n + '.mp3';
+    const a = this.ensureFileAudio();
+    const url = this.musicUrl(file);
+    if (this.fileSrc !== url) {
+      a.pause();
+      a.src = url;
+      this.fileSrc = url;
+    }
+    this.syncFileVolume();
+    if (this.muted) { a.pause(); return; }
+    const p = a.play();
+    if (p && p.catch) p.catch(() => {});
+  },
   startMusic() {
-    if (!this.ctx) return;
     this.stopSequencer();
-    if (this.track === 'off') { this.stopCustom(); return; }
+    this.normalizeTrack();
+    if (this.track === 'off') { this.stopCustom(); if (this.fileAudio) this.fileAudio.pause(); return; }
     if (this.track.startsWith('custom:')) return;
     this.stopCustom();
-    this.step = 0;
-    this.nextTime = this.ctx.currentTime + 0.1;
-    this.timer = setInterval(() => this.schedule(), 60);
+    if (/^music[1-9]$/.test(this.track)) this.playFileTrack(this.track);
   },
   stopSequencer() { if (this.timer) { clearInterval(this.timer); this.timer = null; } },
   stopCustom() { if (this.customAudio) { this.customAudio.pause(); } },
-  stopAll() { this.stopSequencer(); this.stopCustom(); },
+  stopAll() { this.stopSequencer(); this.stopCustom(); if (this.fileAudio) this.fileAudio.pause(); },
+  duckMusic(ms) {
+    this.duckUntil = performance.now() + ms;
+    this.syncFileVolume();
+    setTimeout(() => this.syncFileVolume(), ms + 30);
+  },
   schedule() {
     if (!this.ctx) return;
     const song = SONGS[this.track] || SONGS.school;
@@ -764,35 +818,70 @@ function makeCharacter(name) {
 
     eyePatch(g, -0.125, 1.678, 0.256, 0.125, 0.062, ['KK'], { K: '#2a2a2a' }, parts);
     eyePatch(g,  0.125, 1.678, 0.256, 0.125, 0.062, ['KK'], { K: '#2a2a2a' }, parts);
+  // Minecraft-style blocky wooden bow held in the right hand
+    parts.extra.bow = makeBow(parts.arms[1]);
   }
 
   else if (name === 'Herobrine') {
     const hHair = noiseMat(8, 8, STEVE_HAIR, 91);
-    const hHeadSide = texMat([
+    // Side of head: stepped sideburns, hair goes deeper toward the back (texture right edge = back of head)
+    const hHeadSideR = texMat([
       'hhhhhhhh',
       'hHhHhHhH',
-      'hhhhhhaa',
-      'hhhhaaAa',
-      'haAaAaAa',
-      'aAaAaAaA',
-      'AaAaAaAa',
-      'aAaAaAaA'
-    ], { h: '#3b2210', H: '#2e1a0b', a: '#c68f6a', A: '#ba825e' }, 'hero_side_v2');
+      'aAahhhhh',
+      'aAaAahhh',
+      'AaAaAahh',
+      'aAaAaAhh',
+      'AaAaAaAh',
+      'aAaAaAah'
+    ], { h: '#3b2210', H: '#2e1a0b', a: '#c68f6a', A: '#ba825e' }, 'hero_side_r_v3');
+    const hHeadSideL = texMat([
+      'hhhhhhhh',
+      'hHhHhHhH',
+      'hhhhhaAa',
+      'hhhaAaAa',
+      'hhaAaAaA',
+      'hhAaAaAa',
+      'hAaAaAaA',
+      'haAaAaAa'
+    ], { h: '#3b2210', H: '#2e1a0b', a: '#c68f6a', A: '#ba825e' }, 'hero_side_l_v3');
+    // Back of head: full dark brown hair down to the nape
+    const hHeadBack = texMat([
+      'hhhhhhhh',
+      'hHhHhhHh',
+      'hhhhHhhh',
+      'HhkhhhHh',
+      'hhkhhkhh',
+      'HhhkhhhH',
+      'hhhhHhhh',
+      'hHhhhhHh'
+    ], { h: '#3b2210', H: '#2e1a0b', k: '#462a16' }, 'hero_back_v3');
+    const hHairTop = texMat([
+      'hhhhhhhh',
+      'hHhhhhHh',
+      'hhkhhkhh',
+      'hhhhhhhh',
+      'HhhhhhhH',
+      'hhkhhhkh',
+      'hhhhHhhh',
+      'hHhhhhhh'
+    ], { h: '#3b2210', H: '#2e1a0b', k: '#462a16' }, 'hero_top_v3');
 
+    // Clean classic Herobrine face: bangs, glowing white eyes, subtle nose, small clean mouth (no beard / mustache)
     const hHeadFront = texMat([
       'hhhhhhhh',
       'hHhHhHhH',
-      'haAaAaAh',
-      'aAaAaAaA',
+      'hhhhhhhh',
+      'hAaAaAah',
       'aWWaAWWa',
       'AaAnnaAa',
-      'aAbbLbba',
-      'AabbbbaA'
+      'aAaAaAaA',
+      'AaAaaAaA'
     ], {
       h: '#3b2210', H: '#2e1a0b',
       a: '#c68f6a', A: '#ba825e',
-      n: '#a56c49', b: '#5a331c', L: '#8f593c', W: '#ffffff'
-    }, 'hero_head_v2');
+      n: '#a56c49', b: '#8a5638', L: '#7a4a30', W: '#ffffff'
+    }, 'hero_head_v4');
 
     const hTorsoFront = texMat([
       'cccssccc',
@@ -826,7 +915,7 @@ function makeCharacter(name) {
     tbox(g, 0, 1.08, 0, 0.54, 0.72, 0.28, shirtBase, { front: hTorsoFront });
     parts.arms.push(tlimb(g, -0.405, 1.44, 0, 0.26, 0.72, 0.26, hArmFront));
     parts.arms.push(tlimb(g,  0.405, 1.44, 0, 0.26, 0.72, 0.26, hArmFront));
-    parts.head = tbox(g, 0, 1.69, 0, 0.50, 0.50, 0.50, hHeadSide, { front: hHeadFront, top: hHair, back: hHair });
+    parts.head = tbox(g, 0, 1.69, 0, 0.50, 0.50, 0.50, hHeadSideR, { front: hHeadFront, top: hHairTop, back: hHeadBack, right: hHeadSideR, left: hHeadSideL });
 
     // Glowing pure white Herobrine eyes!
     eyePatch(g, -0.125, 1.658, 0.256, 0.125, 0.062, ['WW'], { W: '#ffffff' }, parts, true);
@@ -835,6 +924,7 @@ function makeCharacter(name) {
 
   g.userData.parts = parts;
   g.userData.name = name;
+  if (typeof applySkinToCharacter === 'function') { try { applySkinToCharacter(g, name); } catch (e) { console.warn('skin', e); } }
   return g;
 }
 
@@ -1880,6 +1970,7 @@ function setCharacter(name) {
   glassesMesh = null;
   eyesBulged = false;
   if (typeof resetAbilityState === 'function' && G) resetAbilityState();
+  if (typeof clearHackModes === 'function' && G) { clearHackModes(); closeFlipBar(); }
   const sc = player.userData.gameplayScale || 1;
   player.scale.set(sc, sc, sc);
   playerRoot.add(player);
@@ -1960,6 +2051,8 @@ function resetRun() {
   G.camYaw = 0; G.camPitch = 0.36; G.camDist = 9.6;
   G.abCd = 0; G.witherTimer = 0; G.hoverTimer = 0; G.boostTimer = 0; G.magnetTimer = 0; G.invulnTimer = 0;
   resetAbilityState();
+  clearHackModes();
+  closeFlipBar();
   playerRoot.position.set(G.x, G.y, G.z);
   playerRoot.rotation.set(0, G.facing, 0);
   updateHud();
@@ -1982,7 +2075,8 @@ function respawnAtCheckpoint(silent) {
   showGlasses(false);
   hide('heroPowers');
   if (player) player.rotation.x = 0;
-  hide('wasted');
+  clearWastedFx();
+  if (player) player.rotation.x = 0;
   show('hud');
   updateTouchVisibility();
   spawnBurst(G.x, G.y + 0.8, G.z, 0x5eff7a, 16, 5);
@@ -1995,21 +2089,39 @@ function respawnAtCheckpoint(silent) {
 function triggerWasted(reasonKey) {
   if (G.state !== 'playing') return;
   G.state = 'wasted';
-  G.wastedTimer = 1.25;
+  G.wastedTimer = 2.2;
+  if (typeof AudioSys !== 'undefined') AudioSys.syncFileVolume();
+  wastedFx.active = true;
+  wastedFx.t = 0;
+  wastedFx.reason = reasonKey;
+  wastedFx.baseDist = G.camDist;
   G.joyX = 0; G.joyY = 0;
   G.keys.clear();
-  AudioSys.sfx(reasonKey === 'fell' ? 'fall' : 'hit');
+  closeFlipBar();
+  closeHackMenu();
+  hide('sizePicker');
+  if (G.bottle && !G.bottle.success) { fxGroup.remove(G.bottle.mesh); G.bottle = null; G.bottleMiss = false; }
+  AudioSys.init();
+  ClipBank.play('wasted.mp3', 1);
   G.shake = 0.45;
+  flashImpact(reasonKey);
+  wastedCanvas().classList.add('wasted-gray');
+  $('wastedVignette').classList.add('on');
   $('wastedReason').textContent = t(reasonKey);
-  $('wStage').textContent = G.stage;
-  $('wDist').textContent = G.dist;
-  $('wCoins').textContent = G.coins;
-  $('wastedTip').textContent = t('tip');
+  $('wastedStatus').textContent = 'Stage ' + G.stage + ' · ' + G.dist + 'm · ' + G.coins + ' coins · Tap to respawn';
   hide('touch');
-  show('wasted');
+  hide('hud');
+  hide('hint');
+  hide('speech');
+  hide('biomeBanner');
+  const w = $('wasted');
+  w.classList.remove('hidden');
+  w.classList.remove('show-anim'); void w.offsetWidth; w.classList.add('show-anim');
 }
 
 function startGame() {
+  clearWastedFx();
+  closeFlipBar();
   AudioSys.init();
   AudioSys.startMusic();
   AudioSys.sfx('click');
@@ -2024,6 +2136,8 @@ function startGame() {
 
 function pauseGame() {
   if (G.state !== 'playing') return;
+  closeFlipBar();
+  closeHackMenu();
   G.state = 'paused';
   G.keys.clear(); G.joyX = 0; G.joyY = 0;
   $('pauseStats').textContent = '🚩 Stage ' + G.stage + ' · 🏁 ' + G.dist + ' m · 🪙 ' + G.coins;
@@ -2040,6 +2154,10 @@ function resumeGame() {
 
 function goMenu() {
   G.state = 'menu';
+  clearWastedFx();
+  closeFlipBar();
+  clearHackModes();
+  hide('sizePicker');
   G.keys.clear(); G.joyX = 0; G.joyY = 0;
   hideAllScreens();
   hide('hud'); hide('touch'); hide('hint');
@@ -2189,10 +2307,13 @@ function updateTempBlocks(dt) {
 /* ---- Enderman block ---- */
 function restoreTakenBlock() {
   if (G.heldBlock) {
-    G.heldBlock.taken = false;
-    G.heldBlock.mesh.visible = G.heldBlock._wasVisible !== false;
+    if (!G.heldBlock.single && G.heldBlock.mesh) {
+      G.heldBlock.taken = false;
+      G.heldBlock.mesh.visible = G.heldBlock._wasVisible !== false;
+    }
     G.heldBlock = null;
   }
+  if (G.cutMark) { fxGroup.remove(G.cutMark); G.cutMark = null; }
   if (G.heldMesh) { fxGroup.remove(G.heldMesh); G.heldMesh = null; }
   G.heldTimer = 0;
   updateBlockBtn();
@@ -2201,56 +2322,68 @@ function toggleBlock() {
   if (G.state !== 'playing' || !canUseBlock()) return;
   if (G.explode) return;
   if (G.heldBlock) {
-    // place it in front of the player
+    // place the single held cube in front of the player as a solid walkable block
     const fx = Math.sin(G.facing), fz = Math.cos(G.facing);
-    const b = G.heldBlock;
-    const px = G.x + fx * 3.0, pz = G.z + fz * 3.0;
+    const px = G.x + fx * 2.6, pz = G.z + fz * 2.6;
     const py = G.y;
-    addTempBlock(px, py, pz, Math.min(b.sx, 3.2), Math.max(0.6, b.sy), Math.min(b.sz, 3.2), 0x9b59d0, 14);
+    addTempBlock(px, py, pz, 1.8, 1.0, 1.8, G.heldBlock.color || 0x9b59d0, 16);
     AudioSys.sfx('teleport');
     spawnBurst(px, py + 0.5, pz, 0xd85aff, 16, 5);
     toast('🧱 BLOCK PLACED!');
-    // the original comes back too, so the course is never broken
     restoreTakenBlock();
     return;
   }
   const fx = Math.sin(G.facing), fz = Math.cos(G.facing);
   let best = null, bestD = 1e9;
   for (const p of W.platforms) {
-    if (p.temp || p.type === 'checkpoint' || p.taken) continue;
     if (p.type === 'crumble' && p.crumbleState === 'gone') continue;
-    if (p === G.groundPlat) continue;
+    if (p.taken) continue;
     const dx = p.x - G.x, dz = p.z - G.z;
     const d = Math.hypot(dx, dz);
-    if (d > 9 || d < 0.8) continue;
-    const ahead = (dx * fx + dz * fz) / d;
-    const score = d - ahead * 3 + Math.abs(p.y - G.y) * 0.5;
+    if (d > 9) continue;
+    const ahead = d > 0.01 ? (dx * fx + dz * fz) / d : 0;
+    const score = d - ahead * 3 + Math.abs(p.y - G.y) * 0.5 + (p === G.groundPlat ? 1.5 : 0);
     if (score < bestD) { bestD = score; best = p; }
   }
+  if (!best) best = G.groundPlat;
   if (!best) { toast('🧱 No block nearby!'); return; }
-  best.taken = true;
-  best._wasVisible = best.mesh.visible;
-  best.mesh.visible = false;
-  G.heldBlock = best;
-  G.heldTimer = 12;
-  const hm = new THREE.Mesh(boxGeo, best.mesh.material);
-  hm.scale.set(0.7, 0.7, 0.7);
+  // Take ONE small Minecraft-sized cube piece; the platform itself stays intact.
+  let color = 0x9b59d0;
+  try {
+    const m = best.mesh.material;
+    const mm = Array.isArray(m) ? m[0] : m;
+    if (mm && mm.color) color = mm.color.getHex();
+  } catch (e) {}
+  G.heldBlock = { single: true, color, source: best };
+  G.heldTimer = 20;
+  const hm = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color }));
+  hm.scale.set(0.62, 0.62, 0.62);
   fxGroup.add(hm);
   G.heldMesh = hm;
+  // small purple-outlined cutout mark on the edge of the source platform (visual cue only)
+  if (G.cutMark) { fxGroup.remove(G.cutMark); G.cutMark = null; }
+  const mark = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ color: 0xd85aff, wireframe: true }));
+  const ex = best.x + (best.sx / 2) * 0.7, ez = best.z + (best.sz / 2) * 0.7;
+  mark.position.set(ex, best.y - 0.25, ez);
+  mark.scale.set(0.6, 0.5, 0.6);
+  fxGroup.add(mark);
+  G.cutMark = mark;
   AudioSys.sfx('teleport');
   spawnBurst(best.x, best.y + 0.4, best.z, 0xd85aff, 14, 5);
   toast('🧱 BLOCK TAKEN! Press BLOCK again to place it.');
   updateBlockBtn();
+  updateHeldBlock(0);
 }
 function updateHeldBlock(dt) {
   if (!G.heldBlock) return;
-  if (!W.platforms.includes(G.heldBlock)) { G.heldBlock = null; if (G.heldMesh) { fxGroup.remove(G.heldMesh); G.heldMesh = null; } updateBlockBtn(); return; }
+  if (!G.heldBlock.single && !W.platforms.includes(G.heldBlock)) { G.heldBlock = null; if (G.heldMesh) { fxGroup.remove(G.heldMesh); G.heldMesh = null; } updateBlockBtn(); return; }
   G.heldTimer -= dt;
   if (G.heldMesh) {
     const fx = Math.sin(G.facing), fz = Math.cos(G.facing);
     const rx = Math.cos(G.facing), rz = -Math.sin(G.facing);
-    G.heldMesh.position.set(G.x + rx * 1.35, G.y + 2.0 + Math.sin(performance.now() / 250) * 0.1, G.z + rz * 1.35);
-    G.heldMesh.scale.set(0.9, 0.9, 0.9);
+    // classic Enderman pose: hold the cube in front of the chest, well above the feet
+    G.heldMesh.position.set(G.x + fx * 0.75, G.y + 1.75 + Math.sin(performance.now() / 250) * 0.06, G.z + fz * 0.75);
+    G.heldMesh.scale.set(0.62, 0.62, 0.62);
     G.heldMesh.rotation.y += dt * 1.5;
   }
   if (G.heldTimer <= 0) { restoreTakenBlock(); toast('🧱 The block went back!'); }
@@ -2313,9 +2446,14 @@ function projectileHits(pr) {
 function abFireball() {
   AudioSys.sfx('fire');
   shootProjectile('fire');
+  startGhastShoot();
   toast('🔥 FIREBALL!');
 }
 function abArrow() {
+  startBowShot();
+  toast('🏹 ARROW!');
+}
+function abArrowLegacy() {
   AudioSys.sfx('bow');
   shootProjectile('arrow');
   toast('🏹 ARROW!');
@@ -2331,7 +2469,7 @@ function abTeleport() {
   spawnBurst(G.x, G.y + 1.2, G.z, 0xffaaff, 18, 6);
   toast('🟣 TELEPORT!');
 }
-function abSize() {
+function abSizeLegacy() {
   G.sizeMode = (G.sizeMode + 1) % 3;
   AudioSys.sfx('bounce');
   const names = ['NORMAL', 'BIG', 'SMALL'];
@@ -2542,6 +2680,9 @@ function cancelExplode() {
 
 /* ---- bottle flip ---- */
 function startBottleFlip() {
+  pressBottle();
+}
+function startBottleFlipLegacy() {
   if (G.state !== 'playing') return;
   if (G.explode) return;
   if (G.bottle) return;
@@ -2556,6 +2697,7 @@ function updateBottle(dt) {
   const b = G.bottle;
   const cnt = $('bottleCount');
   if (!b) { if (cnt && !cnt.classList.contains('hidden')) hide('bottleCount'); if (player) player.rotation.x = 0; return; }
+  if (b.success === false) { updateBottleMiss(dt); return; }
   b.t += dt;
   const per = b.total > 1 ? 0.42 : 1.15;
   const fx = Math.sin(G.facing), fz = Math.cos(G.facing);
@@ -2574,6 +2716,7 @@ function updateBottle(dt) {
   // character does a little hop spin
   if (player) player.rotation.x = 0;
   if (b.total > 1) {
+    if (G.witherFlipEyes && Math.random() < dt * 14) spawnBurst(b.mesh.position.x, b.mesh.position.y, b.mesh.position.z, 0x39ff5a, 1, 2);
     cnt.textContent = '🍾 ' + Math.min(b.done + 1, b.total) + ' / 10';
     show('bottleCount');
   }
@@ -2582,25 +2725,28 @@ function updateBottle(dt) {
     G.bottle = null;
     hide('bottleCount');
     showGlasses(true);
+    if (G.witherFlipEyes) { G.witherFlipEyes = false; refreshHackEyes(); }
     spawnBurst(G.x, G.y + 1.8, G.z, 0x222222, 12, 4);
     toast(b.total > 1 ? '😎 10 BOTTLE FLIPS! DEAL WITH IT!' : '😎 BOTTLE FLIP! DEAL WITH IT!');
   }
 }
 function cancelBottle() {
   if (G.bottle) { fxGroup.remove(G.bottle.mesh); G.bottle = null; }
+  G.bottleMiss = false;
+  if (G.witherFlipEyes) { G.witherFlipEyes = false; }
   hide('bottleCount');
+  if (typeof closeFlipBar === 'function') closeFlipBar();
 }
 
 /* ---- Herobrine powers ---- */
 const HERO_POWERS = [
-  ['🔥', 'FIREBALL', abFireball],
-  ['💥', 'EXPLODE', () => abExplode('Herobrine')],
-  ['💻', 'HACK', abHack],
+  ['💻', 'HACK', () => openHackMenu()],
   ['🟢', 'SIZE', abSize],
-  ['🟣', 'TELEPORT', abTeleport],
+  ['🟣', 'TELEPORT', () => abTeleport()],
   ['🧱', 'BLOCK', toggleBlock],
   ['🏹', 'ARROW', abArrow],
-  ['⚡', 'SUPER JUMP', abSuperJump]
+  ['⚡', 'SUPER JUMP', abSuperJump],
+  ['🪽', 'FLY', () => toggleFly()]
 ];
 function buildHeroGrid() {
   const grid = $('heroGrid');
@@ -2614,7 +2760,7 @@ function buildHeroGrid() {
       if (G.state !== 'playing') return;
       if (name !== 'BLOCK' && name !== 'SIZE' && G.abCd > 0) { toast(t('cooldown')); return; }
       fn();
-      if (name !== 'BLOCK' && name !== 'SIZE') G.abCd = 3.5;
+      if (name !== 'BLOCK' && name !== 'SIZE' && name !== 'TELEPORT') G.abCd = 3.5;
       updateAbilityBtn();
     };
     grid.appendChild(b);
@@ -2637,7 +2783,7 @@ function useAbility() {
   G.abCd = AB_CD[selected] || 5;
   if (selected === 'Ghast') abFireball();
   else if (selected === 'Creeper') abExplode('Creeper');
-  else if (selected === 'Wither Skeleton') abHack();
+  else if (selected === 'Wither Skeleton') { toggleHackMenu(); G.abCd = 0; }
   else if (selected === 'Slime') abSize();
   else if (selected === 'Enderman') abTeleport();
   else if (selected === 'Zombie') startBottleFlip();
@@ -2671,6 +2817,8 @@ function updateAbilityButtons() {
   if (ab) ab.classList.toggle('no-ability', selected === 'Zombie Pigman');
   const ft = $('btnFlyToggle');
   if (ft) { ft.style.display = canToggleFly() ? '' : 'none'; ft.classList.toggle('active-fly', !!G.flyMode); }
+  const bt = $('btnBottle');
+  if (bt) bt.style.display = selected === 'Herobrine' ? 'none' : '';
   const bb = $('btnBlock');
   if (bb) bb.style.display = canUseBlock() ? '' : 'none';
   const tc = $('touch');
@@ -2690,8 +2838,9 @@ const RUN_SPEED = 10.6;
 const PLAYER_R = 0.36;
 
 function requestJump() {
-  if (G.state === 'wasted') { respawnAtCheckpoint(true); return; }
+  if (G.state === 'wasted') { tryWastedRespawn(); return; }
   if (G.state !== 'playing') return;
+  if (Flip.open && Flip.phase === 'aim') { resolveFlip(); return; }
   G.jumpBuf = 0.15;
 }
 
@@ -2790,8 +2939,8 @@ function update(dt, nowMs) {
 
   if (G.state === 'wasted') {
     G.wastedTimer -= dt;
-    if (G.wastedTimer <= 0) respawnAtCheckpoint(true);
-    updateCamera(dt, time);
+    if (G.wastedTimer <= 0) { respawnAtCheckpoint(true); return; }
+    updateWastedSlowMo(dt, time);
     return;
   }
 
@@ -2817,6 +2966,12 @@ function update(dt, nowMs) {
   }
   updateHeldBlock(dt);
   updateBottle(dt);
+  updateFlipBar(dt);
+  updateHackFx(dt);
+  updateGhastFace(dt);
+  updateSizePicker();
+  updateTeleportTarget();
+  updateBowAnim(dt);
 
   // Creeper explosion: head flies, then reassemble. Player control is locked.
   if (G.explode) {
@@ -2845,7 +3000,7 @@ function update(dt, nowMs) {
   const mv = getMoveVector();
   const sprinting = G.running || G.touchSprint || G.keys.has(keybinds.run) || G.keys.has('ShiftRight');
   const speedMul = (G.boostTimer > 0 ? 1.32 : 1.0) * (G.sizeMode === 2 && (selected === 'Slime' || selected === 'Herobrine') ? 1.2 : 1) * (G.sizeMode === 1 && (selected === 'Slime' || selected === 'Herobrine') ? 0.85 : 1);
-  const targetSpeed = (sprinting ? RUN_SPEED : WALK_SPEED) * speedMul;
+  const targetSpeed = (sprinting ? RUN_SPEED : WALK_SPEED) * speedMul * (Hack.speed && hackUser() ? 2 : 1);
   const accel = G.onGround ? 18 : 11;
   const tx = mv.x * targetSpeed;
   const tz = mv.z * targetSpeed;
@@ -2893,12 +3048,7 @@ function update(dt, nowMs) {
     G.jumpBuf = 0;
   } else {
     G.vy += GRAVITY * dt;
-    // Creeper hops instead of walking
-    if (selected === 'Creeper' && G.onGround && mv.mag > 0.15 && G.vy <= 0) {
-      G.vy = 6.4;
-      G.onGround = false;
-      G.groundPlat = null;
-    }
+    // Creeper walks with normal grounded physics. The cute hop is visual only (animateCharacter).
   }
 
   // Integrate & collide with platforms
@@ -2959,26 +3109,33 @@ function update(dt, nowMs) {
 
   // Hazards: Lava strips
   if (G.witherTimer <= 0 && G.invulnTimer <= 0) {
+    const pr = 0.28;
+    const ph = 1.55;
     for (const h of W.hazards) {
       if (h.disabledUntil > 0) continue;
-      if (Math.abs(G.x - h.x) <= h.sx / 2 + 0.25 && Math.abs(G.z - h.z) <= h.sz / 2 + 0.25 &&
-          G.y <= h.y + h.sy / 2 + 0.12 && G.y >= h.y - 0.6) {
+      const top = h.y + h.sy / 2;
+      const bot = h.y - h.sy / 2;
+      if (G.y >= top - 0.02) continue;
+      if (G.y + ph <= bot) continue;
+      if (Math.abs(G.x - h.x) <= h.sx / 2 * 0.92 + pr && Math.abs(G.z - h.z) <= h.sz / 2 * 0.80 + pr) {
         triggerWasted('lava');
         return;
       }
     }
-    // Rotating sweeper bars
+    // Rotating sweeper bars. Local-space transform uses the same rotation as the visible bar.
     for (const s of W.sweepers) {
       if (s.disabledUntil > 0) continue;
-      if (Math.abs(G.y + 0.45 - s.cy) < 0.62) {
-        const dx = G.x - s.cx, dz = G.z - s.cz;
-        const c = Math.cos(-s.angle), sn = Math.sin(-s.angle);
-        const lx = dx * c - dz * sn;
-        const lz = dx * sn + dz * c;
-        if (Math.abs(lx) <= s.length / 2 + 0.22 && Math.abs(lz) <= 0.36) {
-          triggerWasted('sweeper');
-          return;
-        }
+      const halfH = 0.17 * 0.80;
+      const halfT = 0.17 * 0.80;
+      if (G.y >= s.cy + halfH) continue;
+      if (G.y + ph <= s.cy - halfH) continue;
+      const dx = G.x - s.cx, dz = G.z - s.cz;
+      const c = Math.cos(s.angle), sn = Math.sin(s.angle);
+      const lx = dx * c - dz * sn;
+      const lz = dx * sn + dz * c;
+      if (Math.abs(lx) <= s.length / 2 + pr * 0.85 && Math.abs(lz) <= halfT + pr) {
+        triggerWasted('sweeper');
+        return;
       }
     }
   }
@@ -3063,7 +3220,10 @@ function animateCharacter(dt, time, active) {
   const moving = horizSpeed > 0.4;
   const phase = time * (moving ? (horizSpeed * 1.45) : 2.2);
 
-  if (selected === 'Ghast') {
+  if (selected === 'Creeper') {
+    const hop = (moving && G.onGround && active) ? Math.abs(Math.sin(time * 7.2)) * 0.40 : 0;
+    player.position.y = hop;
+  } else if (selected === 'Ghast') {
     player.position.y = Math.sin(time * 3.0) * 0.14;
     p.tentacles.forEach((t, i) => { t.rotation.x = Math.sin(time * 4.5 + i * 0.9) * 0.25; });
   } else if (selected === 'Slime') {
@@ -3095,6 +3255,7 @@ function animateCharacter(dt, time, active) {
         p.arms[1].rotation.x = swing * 0.8;
       }
     }
+    if (BowAnim.active && p.arms.length === 2 && (selected === 'Skeleton' || selected === 'Herobrine')) applyBowPose(p);
   }
 }
 
@@ -3166,9 +3327,9 @@ function updateCamera(dt, time) {
 /* ------------------------------------------------------------------ */
 /* UI Helpers, Controls Screen, Music & Memes                          */
 /* ------------------------------------------------------------------ */
-const SCREENS = ['menu', 'chars', 'music', 'memes', 'controls', 'pause', 'wasted'];
-function show(id) { $(id).classList.remove('hidden'); }
-function hide(id) { $(id).classList.add('hidden'); }
+const SCREENS = ['menu', 'chars', 'music', 'memes', 'controls', 'pause', 'wasted', 'skins'];
+function show(id) { const e = $(id); if (e) e.classList.remove('hidden'); }
+function hide(id) { const e = $(id); if (e) e.classList.add('hidden'); }
 function hideAllScreens() { SCREENS.forEach(hide); }
 
 function applyLang() {
@@ -3248,12 +3409,14 @@ function updateAbilityBtn() {
 
 function toast(text) {
   const box = $('toast');
-  while (box.children.length >= 2) box.removeChild(box.firstChild);
+  if (typeof TP !== 'undefined' && TP.active && /TELEPORT|Tap a block/i.test(text)) return;
+  box.innerHTML = '';
   const el = document.createElement('div');
   el.className = 'toast-item';
   el.textContent = text;
   box.appendChild(el);
-  setTimeout(() => el.remove(), 2200);
+  setTimeout(() => { el.classList.add('fade'); }, 900);
+  setTimeout(() => el.remove(), 1250);
 }
 
 let bannerTimer = null;
@@ -3433,11 +3596,17 @@ const customTracks = [];
 function buildMusicList() {
   const list = $('musicList');
   list.innerHTML = '';
+  AudioSys.normalizeTrack();
   const tracks = [
-    ['school', '🏫 ' + t('trackSchool')],
-    ['nether', '🔥 ' + t('trackNether')],
-    ['end', '🟣 ' + t('trackEnd')],
-    ['chill', '🟢 ' + t('trackChill')],
+    ['music1', '🎵 Hidden Agenda'],
+    ['music2', '🎵 Sneaky Business'],
+    ['music3', '🎵 Brain Trust'],
+    ['music4', '🎵 Fluffing a Duck'],
+    ['music5', '🎵 Monkeys Spinning Monkeys'],
+    ['music6', '🎵 Wii Music'],
+    ['music7', '🎵 Sneaky Snitch'],
+    ['music8', '🎵 Investigations'],
+    ['music9', '🎵 Sneaky Adventure'],
     ['off', '🔇 ' + t('off')]
   ];
   tracks.forEach(([id, label]) => {
@@ -3476,13 +3645,13 @@ function updateNowPlaying() {
   if (AudioSys.track === 'off') el.textContent = t('nothing');
   else if (AudioSys.track.startsWith('custom:')) el.textContent = t('nowPlaying') + ': ' + AudioSys.customName;
   else {
-    const map = { school: t('trackSchool'), nether: t('trackNether'), end: t('trackEnd'), chill: t('trackChill') };
+    const map = { music1: 'Hidden Agenda', music2: 'Sneaky Business', music3: 'Brain Trust', music4: 'Fluffing a Duck', music5: 'Monkeys Spinning Monkeys', music6: 'Wii Music', music7: 'Sneaky Snitch', music8: 'Investigations', music9: 'Sneaky Adventure' };
     el.textContent = t('nowPlaying') + ': ' + (map[AudioSys.track] || AudioSys.track);
   }
 }
 
 /* Memes */
-const MEMES = ['OH MY GAWD WHAT IS THAT?', 'OMG WHAT IS THAT?', 'WHAT THE HELLLLL', 'WAT DA', 'TRIGGER', "OH THAT'S PRETTY GOOD!"];
+const MEMES = ['OH MY GAWD WHAT IS THAT?', 'OMG WHAT IS THAT?', 'OMG WHAT IS THAT?! (2)', 'WHAT THE HELLLLL', 'WAT DA', 'TRIGGER', "OH THAT'S PRETTY GOOD!"];
 let voiceOn = store.get('voice', true);
 $('voiceChk').checked = voiceOn;
 $('voiceChk').onchange = () => { voiceOn = $('voiceChk').checked; store.set('voice', voiceOn); };
@@ -3501,14 +3670,26 @@ MEMES.forEach(m => {
 let speechTimer = null;
 function playMeme(m) {
   AudioSys.init();
-  AudioSys.sfx('meme');
+  ClipBank.unlock();
   if (m.includes('OMG') || m.includes('GAWD')) bulgeEyes();
   $('speechText').textContent = m;
   $('speechWho').textContent = selected + ':';
   show('speech');
   clearTimeout(speechTimer);
-  speechTimer = setTimeout(() => hide('speech'), 2200);
-  if (voiceOn && 'speechSynthesis' in window) {
+  speechTimer = setTimeout(() => hide('speech'), m.includes('(2)') ? 9800 : 2600);
+  if (m === 'TRIGGER') {
+    document.body.classList.remove('triggered-fx');
+    void document.body.offsetWidth;
+    document.body.classList.add('triggered-fx');
+    setTimeout(() => document.body.classList.remove('triggered-fx'), 1200);
+  }
+  let played = false;
+  if (voiceOn && ClipBank.files[m] && m !== 'wasted') played = ClipBank.play(ClipBank.files[m], 1);
+  if (played) AudioSys.duckMusic(m.includes('(2)') ? 9000 : 2800);
+  if (!voiceOn) return;
+  if (!played) AudioSys.sfx('meme');
+  // Fallback only if the MP3 could not be played
+  if (!played && 'speechSynthesis' in window) {
     try {
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(m.toLowerCase());
@@ -3556,7 +3737,7 @@ $('btnPauseMusic').onclick = () => openOverlay('music', 'pause');
 $('btnPauseMemes').onclick = () => openOverlay('memes', 'pause');
 $('btnPauseControls').onclick = () => openOverlay('controls', 'pause');
 $('btnPauseMenu').onclick = goMenu;
-$('btnRespawn').onclick = () => respawnAtCheckpoint(true);
+if ($('btnRespawn')) $('btnRespawn').onclick = () => respawnAtCheckpoint(true);
 $('btnMute').onclick = toggleMute;
 $('menuMute').onclick = toggleMute;
 $('btnResetKeys').onclick = () => {
@@ -3664,7 +3845,7 @@ function bindTouchBtn(el, down, up) {
 }
 
 bindTouchBtn($('btnJump'), () => { G.flyUpHeld = true; if (!isFlyer()) requestJump(); }, () => { G.flyUpHeld = false; });
-bindTouchBtn($('btnBottle'), () => startBottleFlip());
+bindTouchBtn($('btnBottle'), () => pressBottle());
 bindTouchBtn($('btnFlyUp'), () => { G.flyUpHeld = true; }, () => { G.flyUpHeld = false; });
 bindTouchBtn($('btnFlyDown'), () => { G.flyDownHeld = true; }, () => { G.flyDownHeld = false; });
 bindTouchBtn($('btnFlyToggle'), () => toggleFly());
@@ -3737,7 +3918,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (code === keybinds.bottle) {
-    if (G.state === 'playing') startBottleFlip();
+    if (G.state === 'playing') pressBottle();
+    return;
+  }
+  if (code === 'KeyH') {
+    if (G.state === 'playing' && hackUser()) toggleHackMenu();
     return;
   }
   if (code === keybinds.flyToggle) {
@@ -3793,10 +3978,1583 @@ function onResize() {
 window.addEventListener('resize', onResize);
 window.addEventListener('orientationchange', () => setTimeout(onResize, 200));
 
+/* ================================================================== */
+/* UPDATE: real meme audio, GTA WASTED, bottle-flip timing bar,        */
+/* HACK TERMINAL, Ghast mouth, Slime size selector                    */
+/* ================================================================== */
+
+/* ---------------- audio clips (MP3) ---------------- */
+const ClipBank = {
+  files: {
+    'OH MY GAWD WHAT IS THAT?': 'meme-oh-my-gawd.mp3',
+    'OMG WHAT IS THAT?': 'meme-omg.mp3',
+    'OMG WHAT IS THAT?! (2)': 'meme-omg-2.mp3',
+    'WHAT THE HELLLLL': 'meme-what-the-hell.mp3',
+    'WAT DA': 'meme-wat-da.mp3',
+    'TRIGGER': 'meme-trigger.mp3',
+    "OH THAT'S PRETTY GOOD!": 'meme-pretty-good.mp3',
+    wasted: 'wasted.mp3'
+  },
+  els: {}, buffers: {}, loading: {}, unlocked: false, current: null, currentSrc: null,
+  url(file) {
+    const emb = window.__MSP_AUDIO;
+    if (emb && emb[file]) return emb[file];
+    return 'audio/' + file;
+  },
+  el(file) {
+    if (!this.els[file]) {
+      const a = new Audio();
+      a.preload = 'auto';
+      a.src = this.url(file);
+      a.addEventListener('error', () => { a._failed = true; });
+      this.els[file] = a;
+      try { a.load(); } catch (e) {}
+    }
+    return this.els[file];
+  },
+  preloadAll() { Object.values(this.files).forEach(f => { this.el(f); this.decode(f); }); },
+  decode(file) {
+    if (!AudioSys.ctx || this.buffers[file] || this.loading[file]) return;
+    this.loading[file] = true;
+    const url = this.url(file);
+    const getBuf = url.startsWith('data:')
+      ? Promise.resolve().then(() => { const b = atob(url.split(',')[1]); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; })
+      : fetch(url).then(r => { if (!r.ok) throw new Error('audio ' + r.status); return r.arrayBuffer(); });
+    getBuf.then(ab => AudioSys.ctx.decodeAudioData(ab)).then(buf => { this.buffers[file] = buf; }).catch(() => { this.loading[file] = false; });
+  },
+  // Must be called from a user gesture: unlocks HTMLAudio on iPhone Safari.
+  unlock() {
+    AudioSys.init();
+    Object.values(this.files).forEach(f => this.decode(f));
+    if (this.unlocked) return;
+    this.unlocked = true;
+    Object.values(this.files).forEach(f => {
+      const a = this.el(f);
+      try {
+        a.muted = true;
+        const p = a.play();
+        if (p && p.then) p.then(() => { a.pause(); a.currentTime = 0; a.muted = AudioSys.muted; }).catch(() => { a.muted = AudioSys.muted; });
+        else { a.pause(); a.muted = AudioSys.muted; }
+      } catch (e) { a.muted = AudioSys.muted; }
+    });
+  },
+  stop() {
+    if (this.current) { try { this.current.pause(); } catch (e) {} this.current = null; }
+    if (this.currentSrc) { try { this.currentSrc.stop(); } catch (e) {} this.currentSrc = null; }
+  },
+  play(file, vol = 1) {
+    if (AudioSys.muted) return true;
+    AudioSys.init();
+    this.stop();
+    const buf = this.buffers[file];
+    if (buf && AudioSys.ctx && AudioSys.ctx.state === 'running') {
+      try {
+        const src = AudioSys.ctx.createBufferSource();
+        src.buffer = buf;
+        const g = AudioSys.ctx.createGain();
+        g.gain.value = Math.min(1, AudioSys.volume * 1.25) * vol;
+        src.connect(g); g.connect(AudioSys.master);
+        src.start();
+        this.currentSrc = src;
+        return true;
+      } catch (e) {}
+    }
+    const a = this.el(file);
+    if (a._failed) return false;
+    try {
+      a.muted = false;
+      a.volume = Math.min(1, AudioSys.volume * 1.15) * vol;
+      a.currentTime = 0;
+      const p = a.play();
+      if (p && p.catch) p.catch(() => {});
+      this.current = a;
+      return true;
+    } catch (e) { return false; }
+  }
+};
+['pointerdown', 'touchend', 'keydown', 'mousedown'].forEach(ev => window.addEventListener(ev, () => {
+  ClipBank.unlock();
+  AudioSys.unlockedMusic = true;
+  AudioSys.normalizeTrack();
+  if (AudioSys.track !== 'off' && !AudioSys.muted && /^music[1-9]$/.test(AudioSys.track)) {
+    if (!AudioSys.fileAudio || AudioSys.fileAudio.paused) AudioSys.startMusic();
+  }
+}, { capture: true, passive: true }));
+setTimeout(() => ClipBank.preloadAll(), 300);
+
+/* ---------------- GTA-style WASTED effects ---------------- */
+const wastedFx = { active: false, t: 0, reason: 'fell', baseDist: 9.6 };
+function wastedCanvas() { return renderer.domElement; }
+function clearWastedFx() {
+  wastedFx.active = false;
+  if (typeof AudioSys !== 'undefined' && AudioSys.syncFileVolume) AudioSys.syncFileVolume();
+  wastedCanvas().classList.remove('wasted-gray');
+  const v = $('wastedVignette'); if (v) v.classList.remove('on');
+  const f = $('wastedFlash'); if (f) { f.classList.remove('flash'); }
+  hide('wasted');
+  if (wastedFx.baseDist) G.camDist = wastedFx.baseDist;
+}
+function flashImpact(kind) {
+  const f = $('wastedFlash');
+  if (!f) return;
+  f.classList.remove('flash');
+  f.classList.toggle('red', kind !== 'fell');
+  void f.offsetWidth;
+  f.classList.add('flash');
+}
+function updateWastedSlowMo(dt, time) {
+  wastedFx.t += dt;
+  const sdt = dt * 0.22;
+  // keep the fall / scene moving in dramatic slow motion
+  for (const p of W.platforms) {
+    if (p.type === 'moving') {
+      const off = Math.sin(time * p.moveSpeed * 0.25 + p.movePhase) * p.moveAmp;
+      if (p.moveAxis === 'x') p.x = p.baseX + off; else p.z = p.baseZ + off;
+      p.mesh.position.set(p.x, p.y - p.sy / 2, p.z);
+    }
+  }
+  if (wastedFx.reason === 'fell' || !G.onGround) {
+    G.vy += GRAVITY * sdt;
+    G.x += G.vx * sdt * 0.6; G.z += G.vz * sdt * 0.6;
+    G.y += G.vy * sdt;
+  } else {
+    // lava / sweeper: small dramatic knock-back tumble
+    const k = Math.min(1, wastedFx.t / 1.2);
+    if (player) player.rotation.x = -1.25 * k;
+    G.y += Math.sin(Math.min(1, wastedFx.t) * Math.PI) * sdt * 1.2;
+  }
+  if (player) {
+    playerRoot.position.set(G.x, G.y + (player.userData.floatOffset || 0), G.z);
+  }
+  // slow zoom-out
+  G.camDist = Math.min(18, wastedFx.baseDist + wastedFx.t * 1.6);
+  animateCharacter(sdt, time, false);
+  updateCamera(dt * 0.5, time);
+}
+function tryWastedRespawn() {
+  if (G.state !== 'wasted') return;
+  if (wastedFx.t < 0.6) return;
+  respawnAtCheckpoint(true);
+}
+
+/* ---------------- Bottle flip timing bar ---------------- */
+const Flip = { open: false, phase: 'idle', pos: 0, dir: 1, zone: 0.4, zoneW: 0.2, speed: 1.25, t: 0, cool: 0, resultT: 0 };
+function flipAllowed() { return G.state === 'playing' && !G.explode; }
+function openFlipBar() {
+  if (!flipAllowed() || G.bottle || G.bottleMiss) return;
+  if (Flip.cool > 0) { toast('🍾 Wait a moment...'); return; }
+  AudioSys.init();
+  Flip.open = true; Flip.phase = 'aim'; Flip.t = 0;
+  Flip.pos = Math.random() < 0.5 ? 0 : 1; Flip.dir = Flip.pos === 0 ? 1 : -1;
+  Flip.zoneW = selected === 'Wither Skeleton' ? 0.2 : 0.22;
+  Flip.zone = 0.08 + Math.random() * (0.84 - Flip.zoneW);
+  Flip.speed = 1.15 + Math.random() * 0.35;
+  const bar = $('flipBar');
+  bar.classList.remove('hidden', 'hit', 'miss');
+  $('flipResult').textContent = '';
+  $('flipZone').style.left = (Flip.zone * 100) + '%';
+  $('flipZone').style.width = (Flip.zoneW * 100) + '%';
+  $('flipHint').textContent = isTouchDevice() ? 'Tap the bar or BOTTLE FLIP in the green zone!' : 'Press F or SPACE in the green zone!';
+  showGlasses(false);
+  AudioSys.sfx('click');
+}
+function closeFlipBar() {
+  Flip.open = false; Flip.phase = 'idle';
+  const bar = $('flipBar'); if (bar) bar.classList.add('hidden');
+}
+function pressBottle() {
+  if (selected === 'Herobrine') return;
+  if (G.state === 'wasted') return;
+  if (!flipAllowed()) return;
+  if (Flip.open && Flip.phase === 'aim') { resolveFlip(); return; }
+  if (Flip.open) return;
+  openFlipBar();
+}
+function resolveFlip() {
+  if (!Flip.open || Flip.phase !== 'aim') return;
+  const hit = Flip.pos >= Flip.zone && Flip.pos <= Flip.zone + Flip.zoneW;
+  Flip.phase = hit ? 'hit' : 'miss';
+  Flip.resultT = 0;
+  const bar = $('flipBar');
+  bar.classList.toggle('hit', hit);
+  bar.classList.toggle('miss', !hit);
+  if (hit) {
+    $('flipResult').textContent = Math.abs(Flip.pos - (Flip.zone + Flip.zoneW / 2)) < Flip.zoneW * 0.2 ? 'PERFECT!' : 'LANDED!';
+    launchBottle(true);
+  } else {
+    $('flipResult').textContent = 'MISSED!';
+    launchBottle(false);
+    Flip.cool = 1.0;
+  }
+}
+function updateFlipBar(dt) {
+  if (Flip.cool > 0) Flip.cool = Math.max(0, Flip.cool - dt);
+  if (!Flip.open) return;
+  if (G.state !== 'playing') { closeFlipBar(); return; }
+  if (Flip.phase === 'aim') {
+    Flip.pos += Flip.dir * Flip.speed * dt;
+    if (Flip.pos >= 1) { Flip.pos = 1; Flip.dir = -1; }
+    if (Flip.pos <= 0) { Flip.pos = 0; Flip.dir = 1; }
+    $('flipMarker').style.left = (Flip.pos * 100) + '%';
+  } else {
+    Flip.resultT += dt;
+    if (Flip.resultT > 0.9) closeFlipBar();
+  }
+}
+
+function launchBottle(success) {
+  const total = success ? (selected === 'Wither Skeleton' ? 10 : 1) : 1;
+  G.bottle = { t: 0, done: 0, total, mesh: makeBottleMesh(), landed: 0, success };
+  fxGroup.add(G.bottle.mesh);
+  if (success) {
+    showGlasses(false);
+    if (selected === 'Wither Skeleton') { G.witherFlipEyes = true; setHackEyes(true); }
+  } else {
+    G.bottleMiss = true;
+  }
+  AudioSys.sfx('bottle');
+}
+function updateBottleMiss(dt) {
+  const b = G.bottle;
+  b.t += dt;
+  const fx = Math.sin(G.facing), fz = Math.cos(G.facing);
+  const rx = Math.cos(G.facing), rz = -Math.sin(G.facing);
+  const baseX = G.x + fx * 0.6 + rx * 1.15, baseZ = G.z + fz * 0.6 + rz * 1.15;
+  const T = 0.75;
+  const k = Math.min(1, b.t / T);
+  if (b.t < T) {
+    b.mesh.position.set(baseX + rx * k * 0.5, G.y + 0.6 + Math.sin(k * Math.PI) * 1.3, baseZ + rz * k * 0.5);
+    b.mesh.rotation.x = k * Math.PI * 2.6;
+  } else {
+    // flop sideways on the ground
+    const kk = Math.min(1, (b.t - T) / 0.12);
+    b.mesh.rotation.x = Math.PI * 2.6 + (Math.PI / 2 - 0.2 - (Math.PI * 2.6 % (Math.PI * 2))) * kk + Math.PI * 2;
+    b.mesh.rotation.z = (Math.PI / 2) * kk;
+    b.mesh.position.set(baseX + rx * 0.5, G.y + 0.25, baseZ + rz * 0.5);
+    if (!b.flopped) { b.flopped = true; AudioSys.tone && AudioSys.ctx && !AudioSys.muted && AudioSys.tone(160, AudioSys.ctx.currentTime, 0.18, 'sawtooth', 0.12, null, -80); spawnBurst(baseX, G.y + 0.2, baseZ, 0xbbbbbb, 6, 2); }
+  }
+  if (b.t > T + 0.7) {
+    fxGroup.remove(b.mesh);
+    G.bottle = null;
+    G.bottleMiss = false;
+  }
+}
+
+/* ---------------- HACK TERMINAL ---------------- */
+const Hack = { bridge: false, noLava: false, speed: false, open: false, bridgeBlocks: [], savedHaz: [] };
+function hackUser() { return selected === 'Wither Skeleton' || selected === 'Herobrine'; }
+function anyHackOn() { return Hack.bridge || Hack.noLava || Hack.speed || Hack.open || G.witherFlipEyes; }
+function refreshHackEyes() { setHackEyes(!!anyHackOn()); }
+function hackBeep() {
+  if (!AudioSys.ctx || AudioSys.muted) return;
+  const n = AudioSys.ctx.currentTime;
+  [1400, 1900, 1200, 2200].forEach((f, i) => AudioSys.tone(f, n + i * 0.06, 0.05, 'square', 0.08));
+}
+function matrixFlash() {
+  const o = $('hackMatrix');
+  if (!o) return;
+  o.classList.remove('hidden');
+  o.classList.remove('go'); void o.offsetWidth; o.classList.add('go');
+  clearTimeout(matrixFlash.t);
+  matrixFlash.t = setTimeout(() => { o.classList.add('hidden'); o.classList.remove('go'); }, 900);
+}
+function renderHackMenu() {
+  const set = (id, on) => { const b = $(id); if (!b) return; b.classList.toggle('on', !!on); const s = b.querySelector('.hk-state'); if (s) s.textContent = on ? 'ON' : 'OFF'; };
+  set('hkBridge', Hack.bridge);
+  set('hkNoLava', Hack.noLava);
+  set('hkSpeed', Hack.speed);
+  set('hkFly', G.flyMode);
+  const fly = $('hkFly'); if (fly) fly.style.display = canToggleFly() ? '' : 'none';
+}
+function openHackMenu() {
+  if (G.state !== 'playing' || !hackUser()) return;
+  Hack.open = true;
+  show('hackMenu');
+  renderHackMenu();
+  matrixFlash();
+  hackBeep();
+  refreshHackEyes();
+}
+function closeHackMenu() {
+  Hack.open = false;
+  hide('hackMenu');
+  refreshHackEyes();
+}
+function toggleHackMenu() {
+  if (Hack.open) closeHackMenu(); else openHackMenu();
+}
+function hackSkipStage() {
+  let best = null;
+  for (const p of W.platforms) {
+    if (p.type !== 'checkpoint') continue;
+    if (p.z < G.z - 2 && (!best || p.z > best.z)) best = p;
+  }
+  if (!best) {
+    while (W.nextStageId < G.stage + 6) generateNextStage();
+    for (const p of W.platforms) if (p.type === 'checkpoint' && p.z < G.z - 2 && (!best || p.z > best.z)) best = p;
+  }
+  if (!best) { toast('💻 No next checkpoint yet'); return; }
+  spawnBurst(G.x, G.y + 1, G.z, 0x33ff55, 24, 7);
+  best.activated = true;
+  best.mesh.material = CHECKPOINT_ON_MAT;
+  if (best.padMesh) best.padMesh.material = mat(0x5eff7a);
+  if (best.flagMesh) best.flagMesh.material = mat(0x38e858);
+  G.cp = { x: best.x, y: best.y, z: best.z };
+  G.stage = best.stage + 1;
+  if (G.stage > G.bestStage) { G.bestStage = G.stage; store.set('bestStage', G.bestStage); }
+  G.x = best.x; G.y = best.y + 0.4; G.z = best.z;
+  G.vx = 0; G.vy = 0; G.vz = 0;
+  G.invulnTimer = Math.max(G.invulnTimer, 1.2);
+  const newBiome = Math.floor((G.stage - 1) / 2) % BIOMES.length;
+  if (newBiome !== G.biomeIdx) { G.biomeIdx = newBiome; showBiomeBanner(); }
+  while (W.nextStageId < G.stage + 4) generateNextStage();
+  spawnBurst(G.x, G.y + 1, G.z, 0x33ff55, 30, 8);
+  hackBeep();
+  updateHud();
+  toast('💻 SKIP STAGE! Stage ' + G.stage);
+}
+function setNoLava(on) {
+  Hack.noLava = on;
+  if (on) applyNoLava();
+  else restoreNoLava();
+}
+function applyNoLava() {
+  for (const h of W.hazards) {
+    if (h.hacked) continue;
+    h.hacked = true;
+    h._mat = h.mesh.material;
+    h.mesh.material = HACK_BLOCK_MAT;
+    h.mesh.visible = true;
+    h.disabledUntil = Infinity;
+  }
+  for (const s of W.sweepers) {
+    if (s.hacked) continue;
+    s.hacked = true;
+    s.disabledUntil = Infinity;
+    s.bar.visible = false;
+    if (!s.safeMesh) {
+      const m = new THREE.Mesh(boxGeo, HACK_BLOCK_MAT);
+      m.scale.set(s.length, 0.3, 0.7);
+      s.safeMesh = m;
+      fxGroup.add(m);
+    }
+    s.safeMesh.position.set(s.cx, s.cy - 0.45, s.cz);
+    s.safeMesh.visible = true;
+  }
+}
+function restoreNoLava() {
+  for (const h of W.hazards) {
+    if (!h.hacked) continue;
+    h.hacked = false;
+    if (h._mat) h.mesh.material = h._mat;
+    h.disabledUntil = 0;
+    h.mesh.visible = true;
+  }
+  for (const s of W.sweepers) {
+    if (!s.hacked) continue;
+    s.hacked = false;
+    s.disabledUntil = 0;
+    s.bar.visible = true;
+    if (s.safeMesh) s.safeMesh.visible = false;
+  }
+}
+const HACK_BLOCK_MAT = new THREE.MeshLambertMaterial({ color: 0x22ee55, emissive: 0x11aa33, emissiveIntensity: 0.6, transparent: true, opacity: 0.85 });
+const HACK_WIRE_MAT = new THREE.MeshBasicMaterial({ color: 0x39ff5a, wireframe: true });
+function updateAutoBridge() {
+  if (!Hack.bridge) return;
+  if (Hack.noLava) applyNoLava(); // newly generated stages
+  if (G.onGround && G.groundPlat && !G.groundPlat.hackBridge) return;
+  // standing in air (or on our own bridge): keep a block under the feet
+  const feetY = G.y;
+  let near = null;
+  for (const b of Hack.bridgeBlocks) {
+    if (Math.abs(b.x - G.x) < 1.3 && Math.abs(b.z - G.z) < 1.3 && Math.abs(b.y - feetY) < 0.6) { near = b; break; }
+  }
+  if (!near && !G.onGround) {
+    const p = addTempBlock(G.x, feetY, G.z, 2.2, 0.5, 2.2, 0x22ee55, 9999);
+    p.hackBridge = true;
+    const tb = tempBlocks[tempBlocks.length - 1];
+    tb.bridge = true;
+    const wire = new THREE.Mesh(boxGeo, HACK_WIRE_MAT);
+    wire.scale.set(1.04, 1.08, 1.04);
+    p.mesh.add(wire);
+    Hack.bridgeBlocks.push({ x: G.x, y: feetY, z: G.z, tb });
+  }
+  // clean up old bridge blocks far behind / far below
+  for (let i = Hack.bridgeBlocks.length - 1; i >= 0; i--) {
+    const b = Hack.bridgeBlocks[i];
+    const far = Math.hypot(b.x - G.x, b.z - G.z) > 16 || Hack.bridgeBlocks.length - i > 14;
+    if (far) {
+      b.tb.life = Math.min(b.tb.life, 0.6);
+      Hack.bridgeBlocks.splice(i, 1);
+    }
+  }
+}
+function clearHackModes() {
+  Hack.bridge = false; Hack.speed = false;
+  if (Hack.noLava) restoreNoLava();
+  Hack.bridgeBlocks = [];
+  closeHackMenu();
+  G.witherFlipEyes = false;
+}
+let matrixTrailT = 0;
+function updateHackFx(dt) {
+  if (Hack.bridge) updateAutoBridge();
+  if (Hack.noLava) applyNoLava();
+  if (Hack.speed && Math.hypot(G.vx, G.vz) > 1) {
+    matrixTrailT -= dt;
+    if (matrixTrailT <= 0) {
+      matrixTrailT = 0.06;
+      spawnBurst(G.x - Math.sin(G.facing) * 0.6, G.y + 0.4 + Math.random() * 1.4, G.z - Math.cos(G.facing) * 0.6, 0x39ff5a, 1, 1.2);
+    }
+  }
+  if (Hack.open && G.state !== 'playing' && G.state !== 'paused') closeHackMenu();
+}
+
+/* ---------------- Ghast shooting face ---------------- */
+const GhastFace = { t: 0, active: false };
+function ensureGhastMouth() {
+  if (!player || selected !== 'Ghast') return null;
+  const parts = player.userData.parts;
+  if (parts.extra.shootFace) return parts.extra.shootFace;
+  const S = 1.92, bodyY = 1.96;
+  const grp = new THREE.Group();
+  // cover the normal closed mouth with white, then a big glowing square mouth
+  const mouthY = bodyY + S / 2 - (12.5 / 16) * S;
+  const cover = new THREE.Mesh(new THREE.PlaneGeometry(S * 7 / 16, S * 3 / 16), new THREE.MeshBasicMaterial({ color: 0xe9e9e9 }));
+  cover.position.set(0, mouthY, S / 2 + 0.012);
+  const outer = new THREE.Mesh(new THREE.PlaneGeometry(S * 6 / 16, S * 5 / 16), new THREE.MeshBasicMaterial({ color: 0xff3b1a }));
+  outer.position.set(0, mouthY - S * 0.5 / 16, S / 2 + 0.016);
+  const inner = new THREE.Mesh(new THREE.PlaneGeometry(S * 4 / 16, S * 3 / 16), new THREE.MeshBasicMaterial({ color: 0xffa02a }));
+  inner.position.set(0, mouthY - S * 0.5 / 16, S / 2 + 0.02);
+  grp.add(cover, outer, inner);
+  // open / red eyes
+  for (const ex of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.PlaneGeometry(S * 4 / 16, S * 3 / 16), new THREE.MeshBasicMaterial({ color: 0xff2a1a }));
+    eye.position.set(ex * S * 4 / 16, bodyY + S * 2.5 / 16, S / 2 + 0.014);
+    grp.add(eye);
+    const pup = new THREE.Mesh(new THREE.PlaneGeometry(S * 2 / 16, S * 1.4 / 16), new THREE.MeshBasicMaterial({ color: 0x5a0000 }));
+    pup.position.set(ex * S * 4 / 16, bodyY + S * 2.5 / 16, S / 2 + 0.018);
+    grp.add(pup);
+  }
+  grp.visible = false;
+  player.add(grp);
+  parts.extra.shootFace = grp;
+  return grp;
+}
+function startGhastShoot() {
+  if (selected !== 'Ghast') return;
+  ensureGhastMouth();
+  GhastFace.active = true; GhastFace.t = 0;
+}
+function updateGhastFace(dt) {
+  if (!player) return;
+  const grp = player.userData.parts && player.userData.parts.extra ? player.userData.parts.extra.shootFace : null;
+  if (!GhastFace.active) { if (grp) grp.visible = false; return; }
+  if (selected !== 'Ghast' || !grp) { GhastFace.active = false; if (grp) grp.visible = false; if (player) player.position.z = 0; return; }
+  GhastFace.t += dt;
+  const tt = GhastFace.t;
+  const HOLD = 0.55, CLOSE = 0.3;
+  let open = 1;
+  if (tt < 0.06) open = tt / 0.06;
+  else if (tt > HOLD) open = Math.max(0, 1 - (tt - HOLD) / CLOSE);
+  grp.visible = open > 0.02;
+  grp.scale.set(1, Math.max(0.05, open), 1);
+  // slight recoil / puff
+  const rec = tt < 0.5 ? Math.sin(Math.min(1, tt / 0.5) * Math.PI) : 0;
+  player.position.z = -rec * 0.18;
+  if (tt > HOLD + CLOSE) { GhastFace.active = false; grp.visible = false; player.position.z = 0; }
+}
+
+/* ---------------- Slime size selector ---------------- */
+function sizeUser() { return selected === 'Slime' || selected === 'Herobrine'; }
+function setSizeMode(mode) {
+  if (!sizeUser()) return;
+  G.sizeMode = mode;
+  AudioSys.sfx('bounce');
+  const names = ['NORMAL', 'BIG', 'SMALL'];
+  spawnBurst(G.x, G.y + 0.6, G.z, 0x74e058, 16, 6);
+  toast('🟢 SIZE: ' + names[G.sizeMode] + '!');
+  updateSizePicker();
+}
+function pickSize(which) {
+  // tapping BIG while big -> normal; tapping SMALL while small -> normal
+  if (which === 1) setSizeMode(G.sizeMode === 1 ? 0 : 1);
+  else if (which === 2) setSizeMode(G.sizeMode === 2 ? 0 : 2);
+  else setSizeMode(0);
+}
+function updateSizePicker() {
+  const el = $('sizePicker');
+  if (!el) return;
+  const playing = G.state === 'playing';
+  const showIt = playing && (selected === 'Slime' || (selected === 'Herobrine' && el.dataset.hero === '1'));
+  if (!playing || (selected !== 'Herobrine')) el.dataset.hero = '0';
+  el.classList.toggle('hidden', !showIt);
+  el.querySelectorAll('button').forEach(b => b.classList.toggle('on', Number(b.dataset.size) === G.sizeMode));
+}
+function abSize() {
+  // direct choice instead of cycling: show compact SMALL / NORMAL / BIG picker
+  AudioSys.sfx('bounce');
+  const el = $('sizePicker');
+  if (el) { el.classList.remove('hidden'); el.dataset.hero = '1'; }
+  updateSizePicker();
+  if (selected === 'Herobrine') $('sizePicker').classList.remove('hidden');
+  toast('🟢 Choose SMALL, NORMAL or BIG!');
+}
+
+
+/* ================================================================== */
+/* UI wiring for new panels + Enderman targeted teleport              */
+/* ================================================================== */
+$('wasted').addEventListener('pointerdown', (e) => { e.preventDefault(); tryWastedRespawn(); });
+
+$('flipBar').addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  if (Flip.open && Flip.phase === 'aim') resolveFlip();
+});
+
+$('hkSkip').onclick = (e) => { e.stopPropagation(); if (G.state === 'playing') hackSkipStage(); };
+$('hkBridge').onclick = (e) => {
+  e.stopPropagation();
+  Hack.bridge = !Hack.bridge;
+  if (!Hack.bridge) { for (const b of Hack.bridgeBlocks) b.tb.life = Math.min(b.tb.life, 0.6); Hack.bridgeBlocks = []; }
+  hackBeep(); renderHackMenu(); refreshHackEyes();
+  toast(Hack.bridge ? '💻 AUTO-BRIDGE ON' : '💻 AUTO-BRIDGE OFF');
+};
+$('hkNoLava').onclick = (e) => {
+  e.stopPropagation();
+  setNoLava(!Hack.noLava);
+  hackBeep(); renderHackMenu(); refreshHackEyes();
+  toast(Hack.noLava ? '💻 NO LAVA / FREEZE TRAPS ON' : '💻 Traps back to normal');
+};
+$('hkSpeed').onclick = (e) => {
+  e.stopPropagation();
+  Hack.speed = !Hack.speed;
+  hackBeep(); renderHackMenu(); refreshHackEyes();
+  toast(Hack.speed ? '💻 SUPER SPEED ON' : '💻 SUPER SPEED OFF');
+};
+$('hkFly').onclick = (e) => {
+  e.stopPropagation();
+  if (canToggleFly()) toggleFly();
+  renderHackMenu(); refreshHackEyes();
+};
+$('hkClose').onclick = (e) => { e.stopPropagation(); closeHackMenu(); };
+
+$('sizePicker').querySelectorAll('button').forEach(b => {
+  b.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (G.state !== 'playing') return;
+    AudioSys.init();
+    const v = Number(b.dataset.size);
+    if (v === 0) setSizeMode(0); else pickSize(v);
+  });
+});
+
+/* ---------------- Enderman targeted teleport ---------------- */
+const TP = { active: false, rings: [], hover: null, down: null };
+const tpRay = new THREE.Raycaster();
+const tpNdc = new THREE.Vector2();
+const TP_RANGE = 45;
+
+function tpUser() { return selected === 'Enderman' || selected === 'Herobrine'; }
+function validTpPlatform(p) {
+  if (!p || !p.mesh || !p.mesh.visible) return false;
+  if (p.taken) return false;
+  if (p.type === 'crumble' && p.crumbleState === 'gone') return false;
+  return Math.hypot(p.x - G.x, p.z - G.z, p.y - G.y) <= TP_RANGE;
+}
+function ensureTpBanner() {
+  let b = $('tpBanner');
+  if (b) return b;
+  b = document.createElement('div');
+  b.id = 'tpBanner';
+  b.className = 'hidden';
+  b.innerHTML = '<span>🟣 TAP A BLOCK OR CHECKPOINT TO TELEPORT</span><button id="tpCancel">✖ CANCEL</button>';
+  document.body.appendChild(b);
+  b.querySelector('#tpCancel').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cancelTeleportTarget(); });
+  const st = document.createElement('style');
+  st.textContent = '#tpBanner{position:fixed;z-index:24;left:50%;top:calc(env(safe-area-inset-top) + 58px);transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 10px 8px 14px;border-radius:12px;background:rgba(60,10,90,.78);border:2px solid #d58cff;color:#fff;font-weight:900;font-size:clamp(12px,2.2vw,17px);letter-spacing:.5px;text-shadow:2px 2px 0 #000;box-shadow:0 0 16px rgba(190,90,255,.6);pointer-events:auto;max-width:94vw;text-align:center}' +
+    '#tpCancel{pointer-events:auto;border:2px solid #fff;border-radius:8px;background:rgba(120,30,160,.9);padding:6px 10px;font-size:13px;font-weight:bold;min-height:34px;touch-action:manipulation}' +
+    '@media (orientation:portrait){#tpBanner{top:calc(env(safe-area-inset-top) + 96px)}}';
+  document.head.appendChild(st);
+  return b;
+}
+function clearTpRings() {
+  for (const r of TP.rings) fxGroup.remove(r);
+  TP.rings = [];
+  if (TP.hover) { fxGroup.remove(TP.hover); TP.hover = null; }
+}
+function buildTpRings() {
+  clearTpRings();
+  for (const p of W.platforms) {
+    if (!validTpPlatform(p)) continue;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.8, 20), new THREE.MeshBasicMaterial({ color: p.type === 'checkpoint' ? 0xff9cff : 0xb45cff, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p.x, p.y + 0.06, p.z);
+    const sc = Math.max(1, Math.min(p.sx, p.sz) * 0.45);
+    ring.scale.set(sc, sc, 1);
+    ring.userData.plat = p;
+    fxGroup.add(ring);
+    TP.rings.push(ring);
+  }
+  TP.hover = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.05, 24), new THREE.MeshBasicMaterial({ color: 0xf0c0ff, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false }));
+  TP.hover.rotation.x = -Math.PI / 2;
+  TP.hover.visible = false;
+  fxGroup.add(TP.hover);
+}
+function startTeleportTarget() {
+  if (G.state !== 'playing' || !tpUser()) return;
+  if (TP.active) { cancelTeleportTarget(); return; }
+  TP.active = true;
+  AudioSys.init();
+  AudioSys.sfx('click');
+  const bn = ensureTpBanner();
+  bn.querySelector('span').textContent = '🟣 TAP A BLOCK TO TELEPORT';
+  bn.classList.remove('hidden');
+  TP.hintWasVisible = !$('hint').classList.contains('hidden');
+  hide('hint');
+  $('toast').innerHTML = '';
+  buildTpRings();
+  G.abCd = 0;
+}
+function cancelTeleportTarget() {
+  if (!TP.active) return;
+  TP.active = false;
+  TP.down = null;
+  clearTpRings();
+  const b = $('tpBanner'); if (b) b.classList.add('hidden');
+  if (TP.hintWasVisible && G.state === 'playing') show('hint');
+  TP.hintWasVisible = false;
+}
+function pickTeleportTarget(clientX, clientY) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  tpNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -(((clientY - rect.top) / rect.height) * 2 - 1));
+  tpRay.setFromCamera(tpNdc, camera);
+  const meshes = [];
+  const byMesh = new Map();
+  for (const p of W.platforms) {
+    if (!validTpPlatform(p)) continue;
+    meshes.push(p.mesh);
+    byMesh.set(p.mesh, p);
+  }
+  const hits = tpRay.intersectObjects(meshes, false);
+  if (hits.length) return byMesh.get(hits[0].object) || null;
+  // forgiving screen-space snap to nearest visible block near the tap
+  let best = null, bestD = Infinity;
+  const maxPx = Math.max(48, Math.min(rect.width, rect.height) * 0.09);
+  const v = new THREE.Vector3();
+  for (const p of W.platforms) {
+    if (!validTpPlatform(p)) continue;
+    v.set(p.x, p.y, p.z).project(camera);
+    if (v.z > 1 || v.z < -1) continue;
+    const sx = rect.left + (v.x + 1) / 2 * rect.width;
+    const sy = rect.top + (1 - v.y) / 2 * rect.height;
+    const d = Math.hypot(sx - clientX, sy - clientY);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return bestD <= maxPx ? best : null;
+}
+function activateCheckpointPlatform(p) {
+  if (p.type !== 'checkpoint' || p.activated) return;
+  p.activated = true;
+  p.mesh.material = CHECKPOINT_ON_MAT;
+  if (p.padMesh) p.padMesh.material = mat(0x5eff7a);
+  if (p.flagMesh) p.flagMesh.material = mat(0x38e858);
+  G.cp = { x: p.x, y: p.y, z: p.z };
+  G.stage = p.stage + 1;
+  if (G.stage > G.bestStage) { G.bestStage = G.stage; store.set('bestStage', G.bestStage); }
+  AudioSys.sfx('checkpoint');
+  toast('🚩 CHECKPOINT! Stage ' + G.stage);
+  const newBiome = Math.floor((G.stage - 1) / 2) % BIOMES.length;
+  if (newBiome !== G.biomeIdx) { G.biomeIdx = newBiome; showBiomeBanner(); }
+  while (W.nextStageId < G.stage + 4) generateNextStage();
+  pruneOldStages(Math.max(0, G.stage - 2));
+  updateHud();
+}
+function doTargetedTeleport(p) {
+  spawnBurst(G.x, G.y + 1.2, G.z, 0xd85aff, 22, 6);
+  AudioSys.sfx('teleport');
+  G.x = p.x; G.y = p.y + 0.08; G.z = p.z;
+  G.vx = 0; G.vy = 0; G.vz = 0;
+  G.onGround = true;
+  G.groundPlat = p;
+  G.invulnTimer = Math.max(G.invulnTimer, 1.0);
+  playerRoot.position.set(G.x, G.y + (player && player.userData.floatOffset ? player.userData.floatOffset : 0), G.z);
+  spawnBurst(G.x, G.y + 1.2, G.z, 0xffaaff, 22, 6);
+  flashPurple();
+  activateCheckpointPlatform(p);
+  cancelTeleportTarget();
+  G.abCd = AB_CD[selected] || 5;
+  updateAbilityBtn();
+  toast('🟣 TELEPORT!');
+}
+function flashPurple() {
+  let f = $('tpFlash');
+  if (!f) {
+    f = document.createElement('div');
+    f.id = 'tpFlash';
+    f.style.cssText = 'position:fixed;inset:0;z-index:21;pointer-events:none;background:radial-gradient(circle,rgba(230,180,255,.55),rgba(150,40,220,.35));opacity:0;transition:opacity .35s ease';
+    document.body.appendChild(f);
+  }
+  f.style.transition = 'none'; f.style.opacity = '1';
+  requestAnimationFrame(() => { f.style.transition = 'opacity .35s ease'; f.style.opacity = '0'; });
+}
+function updateTeleportTarget() {
+  if (!TP.active) return;
+  if (G.state !== 'playing' || !tpUser()) { cancelTeleportTarget(); return; }
+  const tt = performance.now() / 1000;
+  for (const r of TP.rings) {
+    const p = r.userData.plat;
+    if (!p) continue;
+    r.position.set(p.x, p.y + 0.06, p.z);
+    r.material.opacity = 0.5 + 0.25 * Math.sin(tt * 5);
+  }
+}
+
+// Canvas pointer handling: in targeting mode a quick tap teleports; drags still rotate the camera.
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (!TP.active || G.state !== 'playing') return;
+  TP.down = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+}, true);
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!TP.active || !TP.down || TP.down.id !== e.pointerId) return;
+  const moved = Math.hypot(e.clientX - TP.down.x, e.clientY - TP.down.y);
+  TP.down = null;
+  if (moved > 14) return; // was a camera drag
+  const p = pickTeleportTarget(e.clientX, e.clientY);
+  if (!p) { toast('🟣 Tap a block or checkpoint!'); return; }
+  doTargetedTeleport(p);
+}, true);
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!TP.active || !TP.hover || e.pointerType === 'touch') return;
+  const p = pickTeleportTarget(e.clientX, e.clientY);
+  if (p) {
+    TP.hover.visible = true;
+    TP.hover.position.set(p.x, p.y + 0.08, p.z);
+    const sc = Math.max(1, Math.min(p.sx, p.sz) * 0.5);
+    TP.hover.scale.set(sc, sc, 1);
+  } else TP.hover.visible = false;
+});
+
+// Wrap ability entry points so TELEPORT opens targeting mode.
+const _useAbilityOrig = useAbility;
+useAbility = function () {
+  if (TP.active && G.state === 'playing') { cancelTeleportTarget(); return; }
+  if (G.state === 'playing' && selected === 'Enderman' && !G.explode) {
+    if (G.abCd > 0) { toast(t('cooldown')); return; }
+    startTeleportTarget();
+    return;
+  }
+  return _useAbilityOrig();
+};
+abTeleport = function () { startTeleportTarget(); };
+
+
+/* ---------------- Skeleton bow & draw/shoot animation ---------------- */
+function makeBow(arm) {
+  const bow = new THREE.Group();
+  const wood = new THREE.MeshLambertMaterial({ color: 0x8a5a2b });
+  const woodDark = new THREE.MeshLambertMaterial({ color: 0x6b4320 });
+  const grip = new THREE.Mesh(boxGeo, woodDark);
+  grip.scale.set(0.07, 0.22, 0.08);
+  bow.add(grip);
+  for (const sgn of [-1, 1]) {
+    const limb = new THREE.Mesh(boxGeo, wood);
+    limb.scale.set(0.06, 0.34, 0.07);
+    limb.position.set(0, sgn * 0.26, 0.07);
+    limb.rotation.x = -sgn * 0.35;
+    bow.add(limb);
+    const tip = new THREE.Mesh(boxGeo, woodDark);
+    tip.scale.set(0.055, 0.16, 0.06);
+    tip.position.set(0, sgn * 0.46, 0.17);
+    tip.rotation.x = -sgn * 0.9;
+    bow.add(tip);
+  }
+  const string = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ color: 0xeeeeee }));
+  string.scale.set(0.015, 0.98, 0.015);
+  string.position.set(0, 0, 0.2);
+  bow.add(string);
+  // arrow (visible while drawing)
+  const arrow = new THREE.Group();
+  const shaft = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: 0xc8a46a }));
+  shaft.scale.set(0.035, 0.035, 0.8);
+  arrow.add(shaft);
+  const tipA = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: 0x9a9a9a }));
+  tipA.scale.set(0.07, 0.07, 0.08);
+  tipA.position.z = 0.42;
+  arrow.add(tipA);
+  const feather = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: 0xf2f2f2 }));
+  feather.scale.set(0.02, 0.09, 0.12);
+  feather.position.z = -0.36;
+  arrow.add(feather);
+  arrow.visible = false;
+  bow.add(arrow);
+  bow.userData.arrow = arrow;
+  bow.userData.string = string;
+  // attach at the hand (bottom of the arm)
+  bow.position.set(0, -0.66, 0.06);
+  arm.add(bow);
+  return bow;
+}
+const BowAnim = { active: false, t: 0, fired: false, pending: null };
+function ensureHeroBow() {
+  if (!player) return;
+  const parts = player.userData.parts;
+  if (selected === 'Herobrine' && parts.arms.length === 2 && !parts.extra.bow) {
+    parts.extra.bow = makeBow(parts.arms[1]);
+    parts.extra.bow.visible = false;
+  }
+}
+function startBowShot() {
+  ensureHeroBow();
+  BowAnim.active = true; BowAnim.t = 0; BowAnim.fired = false;
+  const parts = player && player.userData.parts;
+  if (parts && parts.extra.bow) parts.extra.bow.visible = true;
+  AudioSys.sfx('click');
+}
+function bowTwang() {
+  if (!AudioSys.ctx || AudioSys.muted) { return; }
+  const n = AudioSys.ctx.currentTime;
+  AudioSys.tone(520, n, 0.12, 'triangle', 0.22, null, -260);
+  AudioSys.tone(1040, n, 0.06, 'square', 0.08, null, -500);
+  AudioSys.noise(n, 0.08, 0.12, 3000, 'highpass');
+}
+function applyBowPose(p) {
+  const t = BowAnim.t;
+  const DRAW = 0.25, HOLD = 0.12, LOWER = 0.35;
+  let k;
+  if (t < DRAW) k = t / DRAW;
+  else if (t < DRAW + HOLD) k = 1;
+  else k = Math.max(0, 1 - (t - DRAW - HOLD) / LOWER);
+  const e = k * k * (3 - 2 * k);
+  // both arms forward: classic skeleton aiming pose (right arm straight, left arm slightly inward)
+  p.arms[1].rotation.x = -Math.PI / 2 * e;
+  p.arms[0].rotation.x = -Math.PI / 2 * e;
+  p.arms[1].rotation.z = 0;
+  p.arms[0].rotation.z = 0.35 * e;
+  const bow = p.extra.bow;
+  if (bow) {
+    // keep bow upright while the arm rotates forward
+    bow.rotation.x = Math.PI / 2 * e;
+    const arrow = bow.userData.arrow;
+    if (arrow) {
+      arrow.visible = t < DRAW + 0.02 && BowAnim.active;
+      const pull = Math.min(1, t / DRAW);
+      arrow.position.z = 0.05 - pull * 0.22;
+    }
+  }
+}
+function updateBowAnim(dt) {
+  if (!BowAnim.active) return;
+  BowAnim.t += dt;
+  if (!BowAnim.fired && BowAnim.t >= 0.25) {
+    BowAnim.fired = true;
+    bowTwang();
+    if (G.state === 'playing') shootProjectile('arrow');
+  }
+  if (BowAnim.t >= 0.25 + 0.12 + 0.35) {
+    BowAnim.active = false;
+    const parts = player && player.userData.parts;
+    if (parts && parts.arms.length === 2) { parts.arms[0].rotation.z = 0; }
+    if (parts && parts.extra.bow) {
+      parts.extra.bow.rotation.x = 0;
+      if (parts.extra.bow.userData.arrow) parts.extra.bow.userData.arrow.visible = false;
+      if (selected === 'Herobrine') parts.extra.bow.visible = false;
+    }
+  }
+}
+
+
+/* ================================================================== */
+/* SKIN SHOP — 4 skins for every character, bought with earned coins   */
+/* ================================================================== */
+const SKINS = {
+  'Wither Skeleton': [
+    { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#2b2b2b', '#4a4a4a'] },
+    { id: 'hacker', name: 'Hacker Neon', price: 15, fx: 'neonGreen', acc: ['visor'], badge: ['#0b1f0b', '#39ff5a'] },
+    { id: 'king', name: 'Golden King', price: 30, fx: 'gold', acc: ['crown'], badge: ['#d4a017', '#ffe45c'] },
+    { id: 'galaxy', name: 'Shadow Galaxy', price: 50, fx: 'cosmic', acc: ['starring', 'galaxyeyes'], badge: ['#1a0b3a', '#8a5cff'] }
+  ],
+  'Herobrine': [
+    { id: 'classic', name: 'Classic Teacher', price: 0, fx: null, badge: ['#00a8a8', '#3b2210'] },
+    { id: 'professor', name: 'Suit & Tie Professor', price: 15, fx: 'suit', acc: ['glasses', 'professor'], badge: ['#222a44', '#b02a2a'] },
+    { id: 'god', name: 'Golden God', price: 30, fx: 'gold', acc: ['halo'], badge: ['#e0b420', '#fff3a0'] },
+    { id: 'void', name: 'Void Shadow', price: 50, fx: 'voidking', acc: ['aura', 'voidhalo', 'voideyes'], badge: ['#120a1e', '#6a2bd9'] }
+  ],
+  'Ghast': [
+    { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#ececec', '#c2c2c2'] },
+    { id: 'pastel', name: 'Happy Pastel Pink', price: 15, fx: 'pink', acc: ['bow'], badge: ['#ffd1e6', '#ff8fc0'] },
+    { id: 'gold', name: 'Golden Ghast', price: 30, fx: 'gold', badge: ['#e0b420', '#fff3a0'] },
+    { id: 'nether', name: 'Nether King', price: 50, fx: 'netherking', acc: ['bigcrown', 'nethereyes'], badge: ['#7a1a1a', '#ff5a2a'] }
+  ],
+  'Creeper': [
+    { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#3fae3a', '#1f6e1f'] },
+    { id: 'charged', name: 'Charged Blue Glow', price: 15, fx: 'charged', acc: ['aura'], badge: ['#3a7bff', '#9fd0ff'] },
+    { id: 'tuxedo', name: 'Tuxedo Creeper', price: 30, fx: 'tuxedo', acc: ['bowtie'], badge: ['#111111', '#ffffff'] },
+    { id: 'diamond', name: 'Golden Diamond', price: 50, fx: 'golddiamond', acc: ['spindiamond', 'creepglow'], badge: ['#e0b420', '#5ff0ff'] }
+  ],
+  'Zombie Pigman': [
+    { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#e39a9a', '#5d8a4a'] },
+    { id: 'samurai', name: 'Golden Samurai', price: 15, fx: 'gold', acc: ['helmet'], badge: ['#d4a017', '#8a1a1a'] },
+    { id: 'party', name: 'Party Hat', price: 30, fx: 'party', acc: ['partyhat'], badge: ['#ff5ad1', '#5ad1ff'] },
+    { id: 'cyber', name: 'Crimson Warlord', price: 50, fx: 'warlord', acc: ['samuraicrest', 'embers', 'piggoldeyes'], badge: ['#6e1020', '#f0c43a'] }
+  ],
+  'Slime': [
+    { id: 'classic', name: 'Classic Green', price: 0, fx: null, badge: ['#74e058', '#3f9a2e'] },
+    { id: 'magma', name: 'Magma Orange', price: 15, fx: 'magma', badge: ['#ff7a1a', '#ffd23a'] },
+    { id: 'ice', name: 'Ice Crystal Blue', price: 30, fx: 'ice', acc: ['crystal'], badge: ['#7fd8ff', '#d8f6ff'] },
+    { id: 'rainbow', name: 'Rainbow Galaxy', price: 50, fx: 'rainbow', acc: ['stars'], badge: ['#ff5ad1', '#5cff8a'] }
+  ],
+  'Enderman': [
+    { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#161616', '#d85aff'] },
+    { id: 'invert', name: 'White Invert Ender', price: 15, fx: 'invert', badge: ['#f2f2f2', '#b45cff'] },
+    { id: 'royal', name: 'Royal Purple', price: 30, fx: 'royal', acc: ['crown'], badge: ['#5a2a9a', '#ffe45c'] },
+    { id: 'cyber', name: 'Cyber Neon', price: 50, fx: 'cyberender', acc: ['visor', 'endersparks'], badge: ['#101828', '#ff3ad1'] }
+  ],
+  'Zombie': [
+    { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#4a8a4a', '#3a6aa8'] },
+    { id: 'uniform', name: 'School Uniform', price: 15, fx: 'uniform', acc: ['tie'], badge: ['#ffffff', '#243a7a'] },
+    { id: 'diamond', name: 'Diamond Armor', price: 30, fx: 'diamond', acc: ['armor'], badge: ['#5ff0ff', '#2aa8c8'] },
+    { id: 'gold', name: 'Royal Knight', price: 50, fx: 'royalknight', acc: ['crown'], badge: ['#e0b420', '#2a4ad0'] }
+  ],
+  'Skeleton': [
+    { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#d6d6d6', '#8a8a8a'] },
+    { id: 'stray', name: 'Stray Ice Blue', price: 15, fx: 'ice', acc: ['hood'], badge: ['#9fd0e8', '#e8f8ff'] },
+    { id: 'archer', name: 'Golden Archer', price: 30, fx: 'gold', acc: ['quiver'], badge: ['#e0b420', '#8a5a2b'] },
+    { id: 'cyber', name: 'Phantom Ice Archer', price: 50, fx: 'icearcher', acc: ['icecrown', 'icebow', 'iceeyes'], badge: ['#14203a', '#7fe8ff'] }
+  ]
+};
+const SkinState = {
+  owned: store.get('skinOwned', {}),
+  equip: store.get('skinEquip', {})
+};
+function skinList(char) { return SKINS[char] || SKINS['Zombie']; }
+function equippedSkin(char) {
+  const id = SkinState.equip[char] || 'classic';
+  return skinList(char).find(s => s.id === id) || skinList(char)[0];
+}
+function ownsSkin(char, id) { return id === 'classic' || (SkinState.owned[char] || []).includes(id); }
+function saveSkins() { store.set('skinOwned', SkinState.owned); store.set('skinEquip', SkinState.equip); }
+
+function rgb2hsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  let h = 0, s = 0; const l = (mx + mn) / 2;
+  if (mx !== mn) {
+    const d = mx - mn;
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    if (mx === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h /= 6;
+  }
+  return [h, s, l];
+}
+function hue2rgb(p, q, t) { if (t < 0) t += 1; if (t > 1) t -= 1; if (t < 1 / 6) return p + (q - p) * 6 * t; if (t < 1 / 2) return q; if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6; return p; }
+function hsl2rgb(h, s, l) {
+  if (s === 0) { const v = Math.round(l * 255); return [v, v, v]; }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [hue2rgb(p, q, h + 1 / 3), hue2rgb(p, q, h), hue2rgb(p, q, h - 1 / 3)].map(v => Math.round(v * 255));
+}
+function transformPixel(fx, r, g, b, x, y) {
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const [h, s, l] = rgb2hsl(r, g, b);
+  switch (fx) {
+    case 'gold': return hsl2rgb(0.125, 0.85, Math.min(0.88, 0.18 + lum * 0.7));
+    case 'ice': return hsl2rgb(0.55, 0.55, Math.min(0.95, 0.25 + lum * 0.72));
+    case 'pink': return hsl2rgb(0.92, 0.7, Math.min(0.93, 0.35 + lum * 0.6));
+    case 'magma': return hsl2rgb(0.06 + lum * 0.06, 0.95, Math.min(0.8, 0.2 + lum * 0.6));
+    case 'shadow': return hsl2rgb(0.75, 0.45, Math.max(0.04, lum * 0.32));
+    case 'nether': return hsl2rgb(0.01, 0.7, Math.min(0.7, 0.12 + lum * 0.55));
+    case 'royal': return hsl2rgb(0.77, 0.6, Math.min(0.75, 0.12 + lum * 0.6));
+    case 'diamond': return hsl2rgb(0.5, 0.75, Math.min(0.92, 0.3 + lum * 0.62));
+    case 'charged': return hsl2rgb(0.62, 0.9, Math.min(0.85, 0.25 + lum * 0.6));
+    case 'party': return hsl2rgb((h + 0.45) % 1, Math.max(0.55, s), l);
+    case 'invert': return [255 - r, 255 - g, 255 - b];
+    case 'neonGreen': return lum < 0.35 ? [20, 20, 24] : hsl2rgb(0.33, 1.0, 0.45 + lum * 0.2);
+    case 'cyber': return lum < 0.4 ? hsl2rgb(0.62, 0.5, 0.08 + lum * 0.2) : hsl2rgb(0.5, 1.0, 0.55);
+    case 'galaxy': {
+      const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+      const star = (n - Math.floor(n)) > 0.93;
+      if (star) return [255, 240, 255];
+      return hsl2rgb(0.72 + lum * 0.12, 0.7, Math.max(0.06, lum * 0.38));
+    }
+    case 'rainbow': return hsl2rgb(((x + y) / 16) % 1, 0.85, Math.min(0.75, 0.35 + lum * 0.35));
+    case 'suit': return l < 0.62 && s < 0.75 && (h > 0.4 && h < 0.58) ? hsl2rgb(0.63, 0.35, Math.max(0.08, lum * 0.35)) : [r, g, b];
+
+    case 'cosmic': {
+      const n = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; const f = n - Math.floor(n);
+      const n2 = Math.sin(x * 39.3 + y * 11.7) * 24634.6345; const f2 = n2 - Math.floor(n2);
+      if (f > 0.94) return f2 > 0.5 ? [120, 255, 255] : [255, 120, 240];
+      if (f > 0.88) return [255, 255, 255];
+      const neb = 0.5 + 0.5 * Math.sin((x + y) * 0.9);
+      return hsl2rgb(0.70 + neb * 0.08, 0.85, 0.10 + neb * 0.12 + lum * 0.06);
+    }
+    case 'cyberender': case 'cyberpig': {
+      const pink = fx === 'cyberpig';
+      const line = (x % 4 === 0) || (y % 5 === 0 && x % 4 < 2) || ((x + y) % 7 === 0);
+      if (line) return ((x + y) % 2 === 0) ? [0, 240, 255] : (pink ? [255, 60, 200] : [190, 70, 255]);
+      if ((x * 3 + y * 5) % 11 === 0) return pink ? [255, 60, 200] : [190, 70, 255];
+      return [10 + Math.round(lum * 14), 10 + Math.round(lum * 14), 16 + Math.round(lum * 18)];
+    }
+    case 'cyberskel': {
+      const line = (y % 3 === 0) || (x % 4 === 1 && y % 3 !== 2);
+      if (line) return (x % 2 === 0) ? [80, 255, 120] : [0, 240, 255];
+      return [22, 24, 28];
+    }
+    case 'netherking': {
+      const crack = ((x * 2 + y) % 5 === 0 && (x + y * 3) % 3 !== 0) || ((x + y * 2) % 6 === 0 && y % 2 === 0);
+      if (crack) return (x + y) % 3 === 0 ? [255, 210, 60] : [255, 120, 20];
+      return hsl2rgb(0.98, 0.55, 0.08 + lum * 0.10);
+    }
+    case 'golddiamond': {
+      const cell = (Math.floor(x / 2) + Math.floor(y / 2)) % 3;
+      if (cell === 0 && (x + y) % 2 === 0) return [90, 245, 255];
+      if ((x * 7 + y * 3) % 13 === 0) return [255, 255, 255];
+      return lum > 0.5 ? [255, 226, 80] : [250, 196, 30];
+    }
+    case 'royalgold': {
+      if ((x + y) % 6 === 0 && x % 2 === 0) return [40, 220, 130];
+      if ((x * 5 + y) % 9 === 0) return [120, 250, 255];
+      return lum > 0.45 ? [255, 224, 70] : [246, 190, 28];
+    }
+    case 'voidrunes': {
+      const rune = ((x % 3 === 1) && (y % 4 === 1 || y % 4 === 2)) || ((y % 5 === 2) && x % 3 === 2);
+      if (rune) return (x + y) % 2 ? [190, 90, 255] : [140, 60, 240];
+      return [8, 6, 14];
+    }
+    case 'suit': {
+      // handled per body part in applySkinToCharacter (professorSuit)
+      return [r, g, b];
+    }
+    case 'tuxedo': return lum > 0.2 ? [245, 245, 245] : [18, 18, 18];
+    case 'uniform': return (h > 0.5 && h < 0.72) ? hsl2rgb(0.62, 0.55, Math.max(0.15, lum * 0.55)) : (lum > 0.45 && s < 0.5 ? [245, 245, 250] : [r, g, b]);
+    default: return [r, g, b];
+  }
+}
+const skinTexCache = new Map();
+function skinTexture(tex, fx) {
+  const key = tex.uuid + '|' + fx;
+  if (skinTexCache.has(key)) return skinTexCache.get(key);
+  const src = tex.image;
+  const c = document.createElement('canvas');
+  c.width = src.width; c.height = src.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, c.width, c.height);
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+    const i = (y * c.width + x) * 4;
+    if (img.data[i + 3] < 8) continue;
+    const [r, g, b] = transformPixel(fx, img.data[i], img.data[i + 1], img.data[i + 2], x, y);
+    img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b;
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  skinTexCache.set(key, t);
+  return t;
+}
+function skinMaterial(m, fx) {
+  const c = m.clone();
+  if (c.map) c.map = skinTexture(c.map, fx);
+  else if (c.color) {
+    const [r, g, b] = transformPixel(fx, c.color.r * 255, c.color.g * 255, c.color.b * 255, 0, 0);
+    c.color.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+  }
+  if (['charged', 'neonGreen', 'cyber', 'galaxy'].includes(fx) && c.emissive) { c.emissive = c.color.clone().multiplyScalar(0.25); }
+  if (['cosmic', 'cyberender', 'cyberpig', 'cyberskel', 'netherking', 'golddiamond', 'royalgold', 'voidrunes'].includes(fx) && c.map && c.emissive) {
+    c.emissiveMap = c.map;
+    c.emissive = new THREE.Color(0xffffff);
+    c.emissiveIntensity = 0.55;
+  }
+  return c;
+}
+function applySkinToCharacter(ch, charName) {
+  const skin = equippedSkin(charName);
+  ch.userData.skinId = skin.id;
+  if (skin.fx === 'suit' && charName === 'Herobrine') {
+    applyProfessorSuit(ch);
+  } else if (skin.fx === 'warlord' || skin.fx === 'royalknight' || skin.fx === 'icearcher' || skin.fx === 'voidking') {
+    applyDesignedArmor(ch, skin.fx);
+  } else if (skin.fx) {
+    const map = new Map();
+    const conv = (m) => { if (!map.has(m)) map.set(m, skinMaterial(m, skin.fx)); return map.get(m); };
+    ch.traverse(o => {
+      if (!o.isMesh || !o.material) return;
+      if (o.userData && o.userData.noSkin) return;
+      o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+    });
+  }
+  if (skin.acc) addSkinAccessories(ch, skin.acc, skin);
+}
+
+/* ---- Professor suit: replace Herobrine's teal shirt with a real suit ---- */
+function profTex(rows, pal, key) { return texMat(rows, pal, key); }
+function applyProfessorSuit(ch) {
+  const jacket = { j: '#23262e', J: '#2c303a', k: '#1a1c22', w: '#f6f6f6', W: '#e4e6ea', r: '#e0202a', R: '#b0141c', s: '#c68f6a', S: '#ba825e' };
+  const torsoFront = profTex([
+    'jJwwwwJj',
+    'jJWwwWJj',
+    'jJkwwkJj',
+    'jjkwwkjj',
+    'JjkwwkjJ',
+    'jjkwwkjj',
+    'JjkwwkjJ',
+    'jjkwwkjj',
+    'JjkwwkjJ',
+    'jjkwwkjj',
+    'JjjwwjjJ',
+    'jjjjjjjj'
+  ], jacket, 'prof_torso_front_v2');
+  const jacketPlain = profTex([
+    'jJjjJjjj','jjJjjjJj','JjjjJjjj','jjjjJjjj','jJjjjjJj','jjjJjjjj',
+    'JjJjjjJj','jjjjjJjj','jJjjJjjj','jjJjjjJj','JjjjjJjj','jjjjjjjj'
+  ], jacket, 'prof_jacket_plain');
+  const armTop = profTex([
+    'jJjj','jjJj','Jjjj','jjjJ',
+    'jJjj','jjJj','Jjjj','jjjJ',
+    'jJjj','wWWw','sSss','ssSs'
+  ], jacket, 'prof_arm_v2');
+  const pants = profTex([
+    'pPpp','ppPp','Pppp','pppP','pPpp','ppPp','Pppp','pppP','pPpp','ppPp','kPpk','pkkp'
+  ], { p: '#1d2028', P: '#262a34', k: '#14161b' }, 'prof_pants');
+  const parts = ch.userData.parts;
+  const torso = ch.children.find(o => o.isMesh && Math.abs(o.position.y - 1.08) < 0.01 && Math.abs(o.scale.x - 0.54) < 0.01);
+  if (torso) {
+    const m = torso.material;
+    torso.material = [jacketPlain, jacketPlain, jacketPlain, jacketPlain, torsoFront, jacketPlain];
+  }
+  for (const arm of parts.arms) {
+    const mesh = arm.children.find(o => o.isMesh);
+    if (mesh) mesh.material = [armTop, armTop, armTop, armTop, armTop, armTop];
+  }
+  for (const leg of parts.legs) {
+    const mesh = leg.children.find(o => o.isMesh);
+    if (mesh) mesh.material = [pants, pants, pants, pants, pants, pants];
+  }
+}
+
+/* Designed 50-coin armor: clean faces stay original, body gets pixel armor. */
+function armorMats(kind) {
+  if (kind === 'warlord') {
+    const pal = { r: '#6a1020', R: '#9a1830', d: '#3e0a14', g: '#f0c43a', G: '#ffe27a', k: '#2a0810' };
+    const front = texMat([
+      'gRrrrrRg','RrrggRrR','rRrrrrRr','rrgRRgrr','RrrrrrrR','rRrrrrRr',
+      'gggggggg','rRggggRr','RrrrrrrR','rrRrrRrr','dRrrrrRd','dddddddd'
+    ], pal, 'armor_warlord_front');
+    const side = texMat([
+      'gRrr','Rrrr','rRrr','rrRr','Rrrr','rRrr','gggg','rRgg','Rrrr','rrRr','dRrd','dddd'
+    ], pal, 'armor_warlord_side');
+    const arm = texMat([
+      'gGgg','ggGg','RrrR','rRrr','RrrR','rRrr','RrrR','rRrr','gRrg','gggg','RrrR','dRrd'
+    ], pal, 'armor_warlord_arm');
+    const leg = texMat([
+      'RrrR','rRrr','RrrR','gggg','rRrr','RrrR','rRrr','RrrR','dRrd','kddk','kkkk','kkkk'
+    ], pal, 'armor_warlord_leg');
+    return { front, side, arm, leg };
+  }
+  if (kind === 'royalknight') {
+    const pal = { g: '#f2c42e', G: '#ffe27a', b: '#2446c8', B: '#3a62ee', d: '#16308a', k: '#1a1c28', w: '#fff4b0' };
+    const front = texMat([
+      'gGggggGg','GbbbbbbG','gbBbbBbg','GbbbbbbG','gbBggBbg','GbbGGbbG',
+      'gggggggg','gbggggbg','GbbbbbbG','gbBbbBbg','GbbbbbbG','dddddddd'
+    ], pal, 'armor_knight_front');
+    const side = texMat([
+      'gGgg','Gbbb','gbBb','Gbbb','gbgg','GbbG','gggg','gbgg','Gbbb','gbBb','Gbbb','dddd'
+    ], pal, 'armor_knight_side');
+    const arm = texMat([
+      'gGgg','GbbG','gbbg','Gbbb','gbbg','Gbbb','gbbg','Gbbb','gggg','gbbg','Gbbb','dddd'
+    ], pal, 'armor_knight_arm');
+    const leg = texMat([
+      'gbbg','GbbG','gbbg','gggg','GbbG','gbbg','GbbG','gbbg','gggg','kddk','kkkk','kkkk'
+    ], pal, 'armor_knight_leg');
+    return { front, side, arm, leg };
+  }
+  if (kind === 'icearcher') {
+    const pal = { n: '#12182c', N: '#1c2744', m: '#0c1222', i: '#7fe8ff', I: '#d8fbff', c: '#3aa8d8' };
+    const front = texMat([
+      'nNnnnnNn','niiiinin','nNnnnnNn','ncnnnncn','nNnnnnNn','niiiinin',
+      'nNnnnnNn','ncnnnncn','nNnnnnNn','niiiinin','mNnnnnNm','mmmmmmmm'
+    ], pal, 'armor_ice_front');
+    const side = texMat([
+      'nNnn','niii','nNnn','ncnn','nNnn','niii','nNnn','ncnn','nNnn','niii','mNnm','mmmm'
+    ], pal, 'armor_ice_side');
+    const arm = texMat([
+      'nNnn','niii','nNnn','ncnn','nNnn','niii','nNnn','ncnn','nNnn','ciic','nNnn','mmmm'
+    ], pal, 'armor_ice_arm');
+    const leg = texMat([
+      'nNnn','ncnn','nNnn','niii','nNnn','ncnn','nNnn','niii','mNnm','mmmm','mmmm','mmmm'
+    ], pal, 'armor_ice_leg');
+    return { front, side, arm, leg };
+  }
+  const pal = { k: '#0a0810', K: '#14101c', p: '#7a2cff', P: '#c080ff', d: '#4a1490', v: '#e0b0ff' };
+  const front = texMat([
+    'kKkkkkKk','kppkkppk','kpkkkkpk','kkpPPpk','kKpPPpkK','kkpPPpk',
+    'kppkkppk','kKkkkkKk','kpkkkkpk','kppkkppk','kKkkkkKk','kkkkkkkk'
+  ].map(r => r.length === 8 ? r : r.padEnd(8, 'k')), pal, 'armor_void_front');
+  const side = texMat([
+    'kKkk','kppk','kpkk','kkpk','kPpk','kkpk','kppk','kKkk','kpkk','kppk','kKkk','kkkk'
+  ], pal, 'armor_void_side');
+  const arm = texMat([
+    'kKkk','kppk','kpkk','kKkk','kpkk','kppk','kKkk','kpkk','kppk','kKkk','kpkk','kkkk'
+  ], pal, 'armor_void_arm');
+  const leg = texMat([
+    'kKkk','kpkk','kppk','kKkk','kpkk','kppk','kKkk','kpkk','kppk','kKkk','kkkk','kkkk'
+  ], pal, 'armor_void_leg');
+  return { front, side, arm, leg };
+}
+function setBoxMats(mesh, side, front) {
+  if (!mesh) return;
+  mesh.material = [side, side, side, side, front, side];
+}
+function applyDesignedArmor(ch, kind) {
+  const mats = armorMats(kind);
+  const parts = ch.userData.parts;
+  const head = parts.head;
+  const eyes = new Set(parts.eyes || []);
+  const bow = parts.extra && parts.extra.bow;
+  const limbMeshes = new Set();
+  for (const limb of [...(parts.arms || []), ...(parts.legs || [])]) {
+    limb.traverse(o => { if (o.isMesh) limbMeshes.add(o); });
+  }
+  const legMeshes = new Set();
+  for (const leg of (parts.legs || [])) leg.traverse(o => { if (o.isMesh) legMeshes.add(o); });
+  ch.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    if (o === head || eyes.has(o)) return;
+    if (o.userData && o.userData.noSkin) return;
+    let underBow = false;
+    let p = o;
+    while (p) { if (p === bow) underBow = true; p = p.parent; }
+    if (underBow) return;
+    if (legMeshes.has(o)) setBoxMats(o, mats.leg, mats.leg);
+    else if (limbMeshes.has(o)) setBoxMats(o, mats.arm, mats.arm);
+    else setBoxMats(o, mats.side, mats.front);
+  });
+}
+
+function headInfo(ch) {
+  const h = ch.userData.parts && ch.userData.parts.head;
+  if (!h) return { x: 0, y: 1.7, top: 2.0, s: 0.5, sz: 0.5, front: 0.25 };
+  return { x: h.position.x, y: h.position.y, top: h.position.y + h.scale.y / 2, s: h.scale.x, sz: h.scale.z, front: h.position.z + h.scale.z / 2 };
+}
+function accMesh(parent, x, y, z, sx, sy, sz, color, opts) {
+  const m = new THREE.Mesh(boxGeo, (opts && opts.basic) ? new THREE.MeshBasicMaterial({ color, transparent: !!opts.transparent, opacity: opts.opacity ?? 1 }) : new THREE.MeshLambertMaterial({ color, emissive: (opts && opts.emissive) || 0x000000 }));
+  m.position.set(x, y, z); m.scale.set(sx, sy, sz);
+  m.userData.noSkin = true;
+  parent.add(m);
+  return m;
+}
+function addSkinAccessories(ch, list, skin) {
+  const H = headInfo(ch);
+  const grp = new THREE.Group();
+  grp.userData.noSkin = true;
+  ch.add(grp);
+  for (const a of list) {
+    if (a === 'crown') {
+      const w = Math.min(H.s * 0.8, 1.2);
+      accMesh(grp, H.x, H.top + w * 0.08, 0, w, w * 0.16, w, 0xffd23a, { emissive: 0x6a4a00 });
+      for (let i = 0; i < 4; i++) {
+        const ang = i * Math.PI / 2;
+        accMesh(grp, H.x + Math.sin(ang) * w * 0.42, H.top + w * 0.26, Math.cos(ang) * w * 0.42, w * 0.16, w * 0.24, w * 0.16, 0xffd23a, { emissive: 0x6a4a00 });
+      }
+      accMesh(grp, H.x, H.top + w * 0.1, w * 0.51, w * 0.14, w * 0.12, w * 0.04, 0xff2a4a, { basic: true });
+    } else if (a === 'halo') {
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(H.s * 0.45, H.s * 0.06, 6, 20), new THREE.MeshBasicMaterial({ color: 0xfff1a0 }));
+      halo.rotation.x = Math.PI / 2;
+      halo.position.set(H.x, H.top + H.s * 0.35, 0);
+      halo.userData.noSkin = true;
+      grp.add(halo);
+    } else if (a === 'partyhat') {
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(H.s * 0.38, H.s * 0.9, 8), new THREE.MeshLambertMaterial({ color: 0xff5ad1 }));
+      cone.position.set(H.x, H.top + H.s * 0.45, 0);
+      cone.userData.noSkin = true;
+      grp.add(cone);
+      const pom = new THREE.Mesh(new THREE.SphereGeometry(H.s * 0.1, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfff36a }));
+      pom.position.set(H.x, H.top + H.s * 0.92, 0);
+      grp.add(pom);
+    } else if (a === 'glasses') {
+      const z = H.front + 0.012;
+      const ey = H.y + H.s * 0.02;
+      for (const sx of [-1, 1]) {
+        const cx = H.x + sx * H.s * 0.25;
+        const fw = H.s * 0.36, fh = H.s * 0.26, t = H.s * 0.035;
+        accMesh(grp, cx, ey + fh / 2, z, fw, t, 0.008, 0x1a1a1a);
+        accMesh(grp, cx, ey - fh / 2, z, fw, t, 0.008, 0x1a1a1a);
+        accMesh(grp, cx - fw / 2, ey, z, t, fh, 0.008, 0x1a1a1a);
+        accMesh(grp, cx + fw / 2, ey, z, t, fh, 0.008, 0x1a1a1a);
+        accMesh(grp, cx, ey, z + 0.003, fw - t * 2, fh - t * 2, 0.004, 0xdff6ff, { basic: true, transparent: true, opacity: 0.18 });
+      }
+      accMesh(grp, H.x, ey, z, H.s * 0.14, H.s * 0.03, 0.008, 0x1a1a1a);
+    } else if (a === 'tie') {
+      const torsoY = H.y - H.s * 1.05;
+      accMesh(grp, 0, torsoY + 0.2, 0.15, 0.09, 0.1, 0.02, 0xb02a2a);
+      accMesh(grp, 0, torsoY - 0.02, 0.15, 0.07, 0.34, 0.02, 0xb02a2a);
+    } else if (a === 'bowtie') {
+      const y = H.y - H.s * 0.55;
+      accMesh(grp, -0.12, y, H.front * 0.55, 0.18, 0.12, 0.03, 0xd0182a);
+      accMesh(grp, 0.12, y, H.front * 0.55, 0.18, 0.12, 0.03, 0xd0182a);
+      accMesh(grp, 0, y, H.front * 0.55 + 0.005, 0.07, 0.08, 0.03, 0x7a0a14);
+    } else if (a === 'bow') {
+      accMesh(grp, H.x + H.s * 0.42, H.top - H.s * 0.05, H.s * 0.2, H.s * 0.22, H.s * 0.14, H.s * 0.1, 0xff4f9a);
+      accMesh(grp, H.x + H.s * 0.42, H.top - H.s * 0.05, H.s * 0.22, H.s * 0.07, H.s * 0.07, H.s * 0.1, 0xffd1e6);
+    } else if (a === 'visor') {
+      accMesh(grp, H.x, H.y + H.s * 0.04, H.front + 0.014, H.s * 0.86, H.s * 0.2, 0.012, skin.badge[1] === '#39ff5a' ? 0x39ff5a : 0x00f0ff, { basic: true, transparent: true, opacity: 0.85 });
+
+    } else if (a === 'professor') {
+      // crisp white collar + bright red tie on top of the suit
+      const z = 0.15;
+      accMesh(grp, -0.075, 1.395, z, 0.11, 0.09, 0.025, 0xffffff, { basic: true });
+      accMesh(grp, 0.075, 1.395, z, 0.11, 0.09, 0.025, 0xffffff, { basic: true });
+      accMesh(grp, 0, 1.355, z + 0.004, 0.075, 0.07, 0.018, 0xff1e2d, { basic: true });
+      accMesh(grp, 0, 1.15, z + 0.004, 0.065, 0.34, 0.018, 0xff1e2d, { basic: true });
+    } else if (a === 'starring') {
+      const ring = new THREE.Group();
+      const cols = [0x7df9ff, 0xff5cf0, 0xffffff, 0xb48cff];
+      for (let i = 0; i < 12; i++) {
+        const ang = i / 12 * Math.PI * 2;
+        const st = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ color: cols[i % 4] }));
+        st.scale.set(0.09, 0.09, 0.09);
+        st.position.set(Math.cos(ang) * H.s * 1.25, 0, Math.sin(ang) * H.s * 1.25);
+        st.userData.noSkin = true;
+        ring.add(st);
+      }
+      ring.position.set(H.x, H.top + H.s * 0.35, 0);
+      ring.rotation.x = 1.05;
+      ring.rotation.z = 0.18;
+      ring.userData.spin = 1.2;
+      ring.userData.noSkin = true;
+      grp.add(ring);
+    } else if (a === 'galaxyeyes' || a === 'voideyes' || a === 'nethereyes' || a === 'goldeyes') {
+      const col = a === 'galaxyeyes' ? 0xd070ff : a === 'voideyes' ? 0xe8d0ff : a === 'nethereyes' ? 0xffb020 : 0xffd24a;
+      for (const e of (ch.userData.parts.eyes || [])) {
+        const g2 = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: col }));
+        g2.scale.copy(e.scale).multiplyScalar(1.05);
+        g2.position.copy(e.position); g2.position.z += 0.004;
+        g2.userData.noSkin = true;
+        e.parent.add(g2);
+      }
+    } else if (a === 'bigcrown') {
+      const w = Math.min(H.s * 0.95, 1.9);
+      accMesh(grp, H.x, H.top + w * 0.08, 0, w, w * 0.16, w, 0xffd23a, { emissive: 0x8a6200 });
+      for (let i = 0; i < 4; i++) {
+        const ang = i * Math.PI / 2 + Math.PI / 4;
+        accMesh(grp, H.x + Math.sin(ang) * w * 0.42, H.top + w * 0.30, Math.cos(ang) * w * 0.42, w * 0.16, w * 0.32, w * 0.16, 0xffe066, { emissive: 0x8a6200 });
+      }
+      accMesh(grp, H.x, H.top + w * 0.09, w * 0.51, w * 0.16, w * 0.13, w * 0.04, 0xff1a2a, { basic: true });
+    } else if (a === 'spindiamond') {
+      const d = new THREE.Mesh(new THREE.OctahedronGeometry(H.s * 0.26), new THREE.MeshBasicMaterial({ color: 0x5ff6ff }));
+      d.position.set(H.x, H.top + H.s * 0.45, 0);
+      d.userData.spin = 2.0;
+      d.userData.noSkin = true;
+      grp.add(d);
+    } else if (a === 'creepglow') {
+      accMesh(grp, 0, 1.52, 0.29, 0.60, 0.60, 0.01, 0x5ff6ff, { basic: true, transparent: true, opacity: 0.18 });
+    } else if (a === 'royalararmor') {
+      accMesh(grp, -0.405, 1.40, 0, 0.30, 0.14, 0.30, 0x2ee68a, { emissive: 0x0a5a30 });
+      accMesh(grp, 0.405, 1.40, 0, 0.30, 0.14, 0.30, 0x2ee68a, { emissive: 0x0a5a30 });
+      accMesh(grp, 0, 1.40, 0.15, 0.50, 0.08, 0.02, 0x5ff6ff, { basic: true });
+      accMesh(grp, 0, 0.80, 0.15, 0.12, 0.12, 0.02, 0x2ee68a, { basic: true });
+    } else if (a === 'endersparks' || a === 'pigsparks') {
+      const cols = a === 'endersparks' ? [0x00f0ff, 0xc040ff] : [0x00f0ff, 0xff3cc8];
+      for (let i = 0; i < 8; i++) {
+        const ang = i * Math.PI / 4;
+        accMesh(grp, Math.cos(ang) * 0.75, 0.9 + (i % 3) * 0.55, Math.sin(ang) * 0.75, 0.06, 0.06, 0.06, cols[i % 2], { basic: true });
+      }
+    } else if (a === 'neonbow') {
+      const bow = ch.userData.parts.extra && ch.userData.parts.extra.bow;
+      if (bow) bow.traverse(o => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ color: o.material && o.material.color && o.material.color.getHex() === 0xeeeeee ? 0x00f0ff : 0x39ff5a }); o.userData.noSkin = true; } });
+    } else if (a === 'aura') {
+      const aura = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ color: skin.fx === 'charged' ? 0x5aa0ff : 0x7a2bff, transparent: true, opacity: 0.18, depthWrite: false }));
+      const box = new THREE.Box3().setFromObject(ch);
+      const size = box.getSize(new THREE.Vector3());
+      aura.scale.set(size.x * 0.75, size.y * 0.62, size.z * 0.75);
+      aura.position.y = (box.min.y + box.max.y) / 2;
+      aura.userData.noSkin = true;
+      grp.add(aura);
+
+    } else if (a === 'samuraicrest') {
+      accMesh(grp, H.x, H.top + 0.05, 0, H.s * 1.05, 0.10, H.sz * 1.05, 0xf0c43a, { emissive: 0x6a4a00 });
+      accMesh(grp, H.x, H.top + 0.16, H.sz * 0.42, 0.16, 0.16, 0.05, 0xc01828, { basic: true });
+      for (const sx of [-1, 1]) {
+        accMesh(grp, H.x + sx * H.s * 0.42, H.top + 0.22, 0, 0.08, 0.28, 0.08, 0xffe27a, { emissive: 0x6a4a00 });
+        accMesh(grp, H.x + sx * H.s * 0.55, H.top + 0.38, 0, 0.07, 0.16, 0.07, 0xf0c43a, { emissive: 0x6a4a00 });
+      }
+    } else if (a === 'piggoldeyes') {
+      const z = H.front + 0.012;
+      accMesh(grp, -0.185, 1.658, z, 0.13, 0.07, 0.012, 0xffd24a, { basic: true });
+      accMesh(grp, 0.155, 1.658, z, 0.075, 0.07, 0.012, 0xffd24a, { basic: true });
+    } else if (a === 'embers') {
+      const cols = [0xffd24a, 0xff8a2a, 0xffe9a0];
+      for (let i = 0; i < 7; i++) {
+        const ang = i * Math.PI * 2 / 7;
+        accMesh(grp, Math.cos(ang) * 0.72, 0.85 + (i % 3) * 0.42, Math.sin(ang) * 0.72, 0.055, 0.055, 0.055, cols[i % 3], { basic: true });
+      }
+    } else if (a === 'icecrown') {
+      accMesh(grp, H.x, H.top + 0.04, 0, H.s * 0.9, 0.08, H.sz * 0.9, 0x8fe9ff, { emissive: 0x145a78 });
+      for (let i = 0; i < 3; i++) {
+        const d = new THREE.Mesh(new THREE.OctahedronGeometry(0.11 + (i === 1 ? 0.05 : 0)), new THREE.MeshBasicMaterial({ color: i === 1 ? 0xd8fbff : 0x7fe8ff }));
+        d.position.set(H.x + (i - 1) * 0.16, H.top + 0.22 + (i === 1 ? 0.06 : 0), 0);
+        d.userData.noSkin = true;
+        grp.add(d);
+      }
+    } else if (a === 'icebow') {
+      const bow = ch.userData.parts.extra && ch.userData.parts.extra.bow;
+      if (bow) bow.traverse(o => { if (o.isMesh) { o.material = new THREE.MeshBasicMaterial({ color: 0x7fe8ff }); o.userData.noSkin = true; } });
+    } else if (a === 'iceeyes') {
+      for (const e of (ch.userData.parts.eyes || [])) {
+        const g2 = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x7fe8ff }));
+        g2.scale.copy(e.scale).multiplyScalar(1.02);
+        g2.position.copy(e.position); g2.position.z += 0.004;
+        g2.userData.noSkin = true;
+        e.parent.add(g2);
+      }
+    } else if (a === 'voidhalo') {
+      const halo = new THREE.Mesh(new THREE.TorusGeometry(H.s * 0.48, H.s * 0.055, 6, 22), new THREE.MeshBasicMaterial({ color: 0xc070ff }));
+      halo.rotation.x = Math.PI / 2.3;
+      halo.position.set(H.x, H.top + H.s * 0.28, 0);
+      halo.userData.noSkin = true;
+      grp.add(halo);
+    } else if (a === 'stars') {
+      for (let i = 0; i < 6; i++) {
+        const ang = i * Math.PI / 3;
+        accMesh(grp, Math.cos(ang) * H.s * 1.1, H.y + Math.sin(i * 1.7) * H.s * 0.8, Math.sin(ang) * H.s * 1.1, 0.07, 0.07, 0.07, i % 2 ? 0xffffff : 0xc8a0ff, { basic: true });
+      }
+    } else if (a === 'diamond') {
+      const d = new THREE.Mesh(new THREE.OctahedronGeometry(H.s * 0.18), new THREE.MeshBasicMaterial({ color: 0x5ff0ff }));
+      d.position.set(H.x, H.top + H.s * 0.2, 0);
+      d.userData.noSkin = true;
+      grp.add(d);
+    } else if (a === 'crystal') {
+      const d = new THREE.Mesh(new THREE.OctahedronGeometry(H.s * 0.22), new THREE.MeshBasicMaterial({ color: 0xd8f6ff, transparent: true, opacity: 0.85 }));
+      d.position.set(H.x, H.top + H.s * 0.18, 0);
+      grp.add(d);
+    } else if (a === 'helmet') {
+      accMesh(grp, H.x, H.top + H.s * 0.06, 0, H.s * 1.08, H.s * 0.22, H.sz * 1.08, 0xd4a017, { emissive: 0x4a3400 });
+      accMesh(grp, H.x, H.top + H.s * 0.26, 0, H.s * 0.12, H.s * 0.26, H.s * 0.5, 0x8a1a1a);
+    } else if (a === 'armor') {
+      accMesh(grp, -0.42, 1.2, 0, 0.3, 0.16, 0.32, 0x5ff0ff, { emissive: 0x0a4a5a });
+      accMesh(grp, 0.42, 1.2, 0, 0.3, 0.16, 0.32, 0x5ff0ff, { emissive: 0x0a4a5a });
+      accMesh(grp, 0, 1.05, 0, 0.58, 0.5, 0.32, 0x49d8ee, { emissive: 0x0a3a4a });
+    } else if (a === 'hood') {
+      accMesh(grp, H.x, H.top + 0.03, -0.02, H.s * 1.1, H.s * 0.2, H.sz * 1.12, 0x6f8fa8);
+      accMesh(grp, H.x, H.y, -H.sz * 0.56, H.s * 1.1, H.s * 1.0, 0.06, 0x6f8fa8);
+    } else if (a === 'quiver') {
+      accMesh(grp, 0.0, 1.1, -0.2, 0.16, 0.55, 0.12, 0x8a5a2b);
+      for (const dx of [-0.04, 0.04]) accMesh(grp, dx, 1.45, -0.2, 0.03, 0.22, 0.03, 0xf2f2f2);
+    }
+  }
+  ch.userData.skinAcc = grp;
+}
+
+/* ---- shop UI ---- */
+let shopChar = null;
+function ensureShop() {
+  if ($('skins')) return;
+  const el = document.createElement('div');
+  el.id = 'skins';
+  el.className = 'screen overlay hidden';
+  el.innerHTML = '<div class="panel panel-skins">' +
+    '<div class="panel-head"><h2>🛍️ SKINS</h2><div class="shop-coins">🪙 <b id="shopCoins">0</b></div><button class="icon-btn close" id="shopClose">✕</button></div>' +
+    '<div class="shop-tabs" id="shopTabs"></div>' +
+    '<div class="shop-char" id="shopCharName"></div>' +
+    '<div class="shop-grid" id="shopGrid"></div>' +
+    '<div class="shop-msg" id="shopMsg"></div>' +
+    '</div>';
+  document.body.appendChild(el);
+  $('shopClose').onclick = () => closeOverlay('skins');
+  const tabs = $('shopTabs');
+  CHARACTERS.forEach(c => {
+    const b = document.createElement('button');
+    b.className = 'shop-tab';
+    b.textContent = c;
+    b.onclick = () => { shopChar = c; renderShop(); AudioSys.sfx('click'); };
+    tabs.appendChild(b);
+  });
+}
+function openSkinShop(from) {
+  ensureShop();
+  shopChar = selected;
+  openOverlay('skins', from);
+  renderShop();
+}
+function shopMsg(text, bad) {
+  const m = $('shopMsg');
+  m.textContent = text;
+  m.classList.toggle('bad', !!bad);
+  clearTimeout(shopMsg.t);
+  shopMsg.t = setTimeout(() => { m.textContent = ''; }, 1400);
+}
+function renderShop() {
+  ensureShop();
+  if (!shopChar) shopChar = selected;
+  $('shopCoins').textContent = G.totalCoins;
+  $('shopCharName').textContent = shopChar;
+  [...$('shopTabs').children].forEach((b, i) => b.classList.toggle('on', CHARACTERS[i] === shopChar));
+  const grid = $('shopGrid');
+  grid.innerHTML = '';
+  const eq = equippedSkin(shopChar).id;
+  skinList(shopChar).forEach(s => {
+    const card = document.createElement('div');
+    card.className = 'skin-card' + (eq === s.id ? ' equipped' : '');
+    const owned = ownsSkin(shopChar, s.id);
+    card.innerHTML = '<div class="skin-badge" style="background:linear-gradient(135deg,' + s.badge[0] + ' 50%,' + s.badge[1] + ' 50%)"></div>' +
+      '<div class="skin-name">' + s.name + '</div>' +
+      '<div class="skin-price">' + (eq === s.id ? 'EQUIPPED' : owned ? 'OWNED' : '🪙 ' + s.price) + '</div>';
+    const btn = document.createElement('button');
+    btn.className = 'btn skin-btn';
+    if (eq === s.id) { btn.textContent = '✓ EQUIPPED'; btn.disabled = true; }
+    else if (owned) btn.textContent = 'EQUIP';
+    else btn.textContent = 'BUY';
+    btn.onclick = () => buyOrEquip(shopChar, s, btn);
+    card.appendChild(btn);
+    grid.appendChild(card);
+  });
+}
+function refreshCharactersAfterSkin(char) {
+  if (char === selected) {
+    const keepGlasses = !!G.glasses;
+    setCharacter(selected);
+    if (keepGlasses && G.state !== 'menu') showGlasses(true);
+  }
+  if (previewCharName === char) previewCharName = null;
+}
+function buyOrEquip(char, s, btn) {
+  AudioSys.init();
+  if (ownsSkin(char, s.id)) {
+    SkinState.equip[char] = s.id;
+    saveSkins();
+    AudioSys.sfx('click');
+    refreshCharactersAfterSkin(char);
+    renderShop();
+    return;
+  }
+  if (G.totalCoins < s.price) {
+    AudioSys.sfx('hit');
+    btn.classList.remove('shake'); void btn.offsetWidth; btn.classList.add('shake');
+    shopMsg('Need more coins!', true);
+    return;
+  }
+  G.totalCoins -= s.price;
+  store.set('totalCoins', G.totalCoins);
+  if (!SkinState.owned[char]) SkinState.owned[char] = [];
+  SkinState.owned[char].push(s.id);
+  SkinState.equip[char] = s.id;
+  saveSkins();
+  AudioSys.sfx('checkpoint');
+  updateMenuStats();
+  refreshCharactersAfterSkin(char);
+  renderShop();
+  shopMsg('🎉 ' + s.name + ' unlocked!');
+}
+
 /* Expose test hooks */
 window.__msp = {
   scene, camera, renderer, playerRoot, G, W, CHARACTERS, BIOMES,
   makeCharacter, setCharacter, startGame, respawnAtCheckpoint, useAbility, playMeme, startBottleFlip, toggleFly, toggleBlock, triggerWasted, HERO_POWERS,
+  ClipBank, Flip, Hack, pressBottle, resolveFlip, openHackMenu, closeHackMenu, setSizeMode, pickSize, GhastFace, wastedFx,
   generateNextStage, openOverlay, closeOverlay, keybinds
 };
 
@@ -3809,6 +5567,10 @@ hideAllScreens();
 show('menu');
 
 let last = performance.now();
+function spinSkinBits(root, dt) {
+  if (!root) return;
+  root.traverse(o => { if (o.userData && o.userData.spin) o.rotation.y += dt * o.userData.spin; });
+}
 function animate(now) {
   requestAnimationFrame(animate);
   let dt = (now - last) / 1000;
@@ -3816,7 +5578,15 @@ function animate(now) {
   if (!(dt > 0)) dt = 0.016;
   dt = Math.min(dt, 0.05);
   update(dt, now);
+  spinSkinBits(player, dt);
+  spinSkinBits(previewChar, dt);
   renderer.render(scene, camera);
   renderCharPreview(now / 1000);
 }
 requestAnimationFrame(animate);
+
+
+$('btnSkins').onclick = () => openSkinShop('menu');
+$('btnCharSkins').onclick = () => { shopChar = charPreviewName || selected; openSkinShop($('chars').classList.contains('hidden') ? 'menu' : overlayFrom); };
+$('btnPauseSkins').onclick = () => openSkinShop('pause');
+ensureShop();
