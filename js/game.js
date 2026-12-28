@@ -1967,7 +1967,7 @@ function pruneOldStages(minStageToKeep) {
     worldGroup.remove(st.group);
     st.group.traverse(o => { if (o.userData && o.userData.merged) o.geometry.dispose(); });
     W.occluders = W.occluders.filter(o => { let q = o; while (q) { if (q === st.group) return false; q = q.parent; } return true; });
-    W.platforms = W.platforms.filter(p => p.stage >= minStageToKeep);
+    W.platforms = W.platforms.filter(p => p.bossArena || p.stage >= minStageToKeep);
     W.hazards = W.hazards.filter(h => h.stage >= minStageToKeep);
     W.sweepers = W.sweepers.filter(s => s.stage >= minStageToKeep);
     W.coins = W.coins.filter(c => c.stage >= minStageToKeep);
@@ -6512,6 +6512,7 @@ function bossHitPlayer() {
   setTimeout(() => {
     if (player) { const sc = (player.userData.gameplayScale || 1) * sizeFactor(); player.scale.set(sc, sc, sc); }
     Boss.catching = false;
+    if (Boss.inArena || Boss.phase === 'carry' || Boss.phase === 'arena') return;
     if (G.state === 'playing') triggerWasted('boss');
   }, 450);
 }
@@ -6565,6 +6566,9 @@ function bossArenaNo() {
 function bossArenaYes() {
   if (Boss.phase !== 'chase') return;
   ARENA.y = Math.max(60, Math.round(G.cp.y) + 10);
+  Boss.catching = false;
+  if (player) { const sc = (player.userData.gameplayScale || 1) * sizeFactor(); player.scale.set(sc, sc, sc); }
+  G.invulnTimer = Math.max(G.invulnTimer, 3.0);
   bossHidePrompt();
   Boss.phase = 'carry';
   Boss.t = 0;
@@ -6622,7 +6626,10 @@ function bossEnterArena() {
   G.vx = 0; G.vy = 0; G.vz = 0;
   G.facing = Math.PI;
   G.camYaw = 0; G.camPitch = 0.32; G.camDist = 12;
-  G.invulnTimer = 2.0;
+  G.onGround = true;
+  G.groundPlat = Boss.arenaPlats[0] || null;
+  G.invulnTimer = Math.max(G.invulnTimer, 2.5);
+  Boss.catching = false;
   Boss.x = ARENA.x; Boss.z = ARENA.z - 9; Boss.y = ARENA.y;
   Boss.arenaAtkT = 3.0;
   Boss.stun = 0;
@@ -7145,6 +7152,11 @@ function bossUpdateArena(dt, time) {
     camera.position.copy(cw);
     camera.lookAt(Boss.x, headY - 0.6, Boss.z);
   }
+  // mobile anti-clip floor safety: snap back onto the arena floor if slightly below it
+  if (Math.abs(G.x - ARENA.x) <= 17.2 && Math.abs(G.z - ARENA.z) <= 17.2 && G.y < ARENA.y && G.y > ARENA.y - 3.0 && G.vy <= 0) {
+    G.y = ARENA.y; G.vy = 0; G.onGround = true;
+    if (!G.groundPlat && Boss.arenaPlats[0]) G.groundPlat = Boss.arenaPlats[0];
+  }
   // fell off arena
   if (G.y < ARENA.y - 12 && G.state === 'playing') triggerWasted('fell');
 }
@@ -7331,7 +7343,8 @@ window.__msp.bossDebug = {
     updateHud();
   },
   defs: BOSS_DEFS,
-  windowFor: bossWindowForStage
+  windowFor: bossWindowForStage,
+  prune: pruneOldStages
 };
 
 
@@ -7367,3 +7380,8 @@ $('btnSkins').onclick = () => openSkinShop('menu');
 $('btnCharSkins').onclick = () => { shopChar = charPreviewName || selected; openSkinShop($('chars').classList.contains('hidden') ? 'menu' : overlayFrom); };
 $('btnPauseSkins').onclick = () => openSkinShop('pause');
 ensureShop();
+
+/* PWA: keep the service worker registered (and updating) so installed phones get the newest network-first sw.js */
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => { try { reg.update(); } catch (e) {} }).catch(() => {}); });
+}
