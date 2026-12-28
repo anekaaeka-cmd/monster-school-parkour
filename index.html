@@ -94,6 +94,7 @@
       <button class="btn" id="btnMusic">🎵 <span data-t="music"></span></button>
       <button class="btn" id="btnMemes">😂 <span data-t="memes"></span></button>
       <button class="btn" id="btnControls">⚙ <span data-t="controls"></span></button>
+      <button class="btn btn-skins" id="btnSkins">🛍️ SKINS</button>
     </div>
   </div>
   <div class="menu-stats">
@@ -117,6 +118,7 @@
         <div class="char-ability"><span id="charAbIco"></span> <b id="charAbName"></b></div>
         <div class="char-desc" id="charAbDesc"></div>
         <button class="btn btn-play" id="charSelect"><span data-t="select"></span> ✓</button>
+        <button class="btn btn-skins" id="btnCharSkins">🛍️ SKINS</button>
       </div>
     </div>
   </div>
@@ -185,24 +187,53 @@
       <button class="btn btn-small" id="btnPauseMusic">🎵 <span data-t="music"></span></button>
       <button class="btn btn-small" id="btnPauseMemes">😂 <span data-t="memes"></span></button>
       <button class="btn btn-small" id="btnPauseControls">⚙ <span data-t="controls"></span></button>
+      <button class="btn btn-small btn-skins" id="btnPauseSkins">🛍️ SKINS</button>
     </div>
     <button class="btn btn-small" id="btnPauseMenu">🏠 <span data-t="mainMenu"></span></button>
   </div>
 </div>
 
-<!-- WASTED (brief checkpoint respawn banner) -->
+<div id="wastedFlash"></div>
+<div id="wastedVignette"></div>
+
+<!-- WASTED (GTA-style cinematic banner) -->
 <div id="wasted" class="screen hidden">
-  <div class="wasted-text">WASTED</div>
-  <div class="wasted-reason" id="wastedReason"></div>
-  <div class="wasted-stats">
-    <div class="chip"><span class="chip-ico">🚩</span>Stage <b id="wStage">1</b></div>
-    <div class="chip"><span class="chip-ico">🏁</span><span data-t="distance"></span>: <b id="wDist">0</b> m</div>
-    <div class="chip"><span class="chip-ico">🪙</span><b id="wCoins">0</b></div>
+  <div class="wasted-band">
+    <div class="wasted-text">WASTED</div>
+    <div class="wasted-reason" id="wastedReason"></div>
+    <div class="wasted-status" id="wastedStatus"></div>
   </div>
-  <div class="wasted-buttons">
-    <button class="btn btn-play" id="btnRespawn">🚩 RESPAWN AT CHECKPOINT</button>
+</div>
+
+<!-- Bottle flip timing bar -->
+<div id="flipBar" class="hidden">
+  <div class="flip-title">🍾 BOTTLE FLIP</div>
+  <div class="flip-track" id="flipTrack">
+    <div class="flip-zone" id="flipZone"></div>
+    <div class="flip-marker" id="flipMarker"></div>
   </div>
-  <div class="wasted-tip" id="wastedTip"></div>
+  <div class="flip-hint" id="flipHint"></div>
+  <div class="flip-result" id="flipResult"></div>
+</div>
+
+<!-- Hack matrix overlay + HACK TERMINAL -->
+<div id="hackMatrix" class="hidden"></div>
+<div id="hackMenu" class="hidden">
+  <div class="hack-head"><span>HACK_OS v1.3</span><span class="hack-blink">█</span></div>
+  <div class="hack-sub">&gt; wither_skeleton@monster_school:~$</div>
+  <button class="hack-btn" id="hkSkip">⏭ SKIP STAGE</button>
+  <button class="hack-btn" id="hkBridge">🌉 AUTO-BRIDGE <span class="hk-state">OFF</span></button>
+  <button class="hack-btn" id="hkNoLava">🧊 NO LAVA / FREEZE TRAPS <span class="hk-state">OFF</span></button>
+  <button class="hack-btn" id="hkSpeed">⚡ SUPER SPEED <span class="hk-state">OFF</span></button>
+  <button class="hack-btn" id="hkFly">🪽 FLY <span class="hk-state">OFF</span></button>
+  <button class="hack-btn hack-close" id="hkClose">✖ CLOSE</button>
+</div>
+
+<!-- Slime / Herobrine size selector -->
+<div id="sizePicker" class="hidden">
+  <button data-size="2">SMALL</button>
+  <button data-size="0">NORMAL</button>
+  <button data-size="1">BIG</button>
 </div>
 
 <script type="module" src="js/game.js"></script>

@@ -1,4 +1,4 @@
-const CACHE = 'msp-obby-v8';
+const CACHE = 'msp-obby-v14';
 const ASSETS = [
   './',
   './index.html',
@@ -10,7 +10,15 @@ const ASSETS = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
-  './icons/apple-touch-icon.png'
+  './icons/apple-touch-icon.png',
+  './audio/meme-oh-my-gawd.mp3',
+  './audio/meme-omg.mp3',
+  './audio/meme-omg-2.mp3',
+  './audio/meme-what-the-hell.mp3',
+  './audio/meme-wat-da.mp3',
+  './audio/meme-trigger.mp3',
+  './audio/meme-pretty-good.mp3',
+  './audio/wasted.mp3'
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
