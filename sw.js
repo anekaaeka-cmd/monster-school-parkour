@@ -1,4 +1,4 @@
-const CACHE = 'msp-obby-v16';
+const CACHE = 'msp-obby-v17';
 const ASSETS = [
   './',
   './index.html',
@@ -26,7 +26,27 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
+function isFreshFirst(req) {
+  if (req.mode === 'navigate') return true;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return false;
+  const p = url.pathname;
+  return p.endsWith('/') || /\.(html|js|css|webmanifest)$/i.test(p);
+}
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
-  e.respondWith(caches.match(e.request).then((r) => r || fetch(e.request)));
+  if (isFreshFirst(e.request)) {
+    // network-first: always try the newest version, fall back to cache only when offline
+    e.respondWith(
+      fetch(e.request, { cache: 'no-store' }).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+        }
+        return res;
+      }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('./index.html')))
+    );
+    return;
+  }
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((r) => r || fetch(e.request)));
 });
