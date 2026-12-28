@@ -2131,6 +2131,7 @@ function respawnAtCheckpoint(silent) {
 }
 
 function triggerWasted(reasonKey) {
+  if (typeof Boss !== 'undefined' && (Boss.phase === 'intro' || Boss.phase === 'carry' || Boss.phase === 'victory')) return;
   if (G.state !== 'playing') return;
   G.state = 'wasted';
   G.wastedTimer = 2.2;
@@ -3243,7 +3244,7 @@ function update(dt, nowMs) {
   }
 
   // Fall into void check
-  if (G.y < G.cp.y - 14) {
+  if (G.y < G.cp.y - 14 && !(typeof Boss !== 'undefined' && (Boss.inArena || Boss.phase === 'carry' || Boss.phase === 'intro' || Boss.phase === 'victory'))) {
     triggerWasted('fell');
     return;
   }
@@ -6563,6 +6564,7 @@ function bossArenaNo() {
 }
 function bossArenaYes() {
   if (Boss.phase !== 'chase') return;
+  ARENA.y = Math.max(60, Math.round(G.cp.y) + 10);
   bossHidePrompt();
   Boss.phase = 'carry';
   Boss.t = 0;
@@ -7284,9 +7286,9 @@ animate = function (now) {
   update(dt, now);
   if (lockPos && G.state === 'playing') {
     G.x = lockPos.x; G.z = lockPos.z;
-    if (Boss.phase !== 'carry') G.y = lockPos.y;
+    G.y = lockPos.y;
     G.vx = 0; G.vz = 0;
-    if (Boss.phase !== 'carry') G.vy = 0;
+    G.vy = 0;
     G.invulnTimer = Math.max(G.invulnTimer, 0.3);
     playerRoot.position.set(G.x, G.y + (player && player.userData.floatOffset ? player.userData.floatOffset : 0), G.z);
   }
