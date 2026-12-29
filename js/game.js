@@ -1083,6 +1083,7 @@ const W = {
   cursor: { x: 0, y: 0, z: 0 },
   rng: mulberry32(20261227)
 };
+let worldSeed = 20261227; // co-op rooms change this so friends share the same parkour
 
 function clearWorld() {
   while (worldGroup.children.length) worldGroup.remove(worldGroup.children[0]);
@@ -1097,7 +1098,7 @@ function clearWorld() {
   W.nextStageId = 1;
   W.occluders = [];
   W.cursor = { x: 0, y: 0, z: 0 };
-  W.rng = mulberry32(20261227);
+  W.rng = mulberry32(worldSeed);
 }
 
 function addPlatform(group, stageId, x, y, z, sx, sy, sz, material, type = 'normal', extra = {}) {
@@ -2131,6 +2132,7 @@ function respawnAtCheckpoint(silent) {
 }
 
 function triggerWasted(reasonKey) {
+  if (window.__mspAfk && window.__mspAfk.active) return; // AFK players are safe
   if (typeof Boss !== 'undefined' && (Boss.phase === 'intro' || Boss.phase === 'carry' || Boss.phase === 'victory')) return;
   if (G.state !== 'playing') return;
   G.state = 'wasted';
@@ -2879,6 +2881,7 @@ function updateAbilityButtons() {
 /* Physics, Movement & World Update                                    */
 /* ------------------------------------------------------------------ */
 const GRAVITY = -34;
+let gravityMul = 1.0;
 const JUMP_VEL = 13.8;
 const WALK_SPEED = 7.5;
 const RUN_SPEED = 10.6;
@@ -3048,9 +3051,10 @@ function update(dt, nowMs) {
   const sprinting = G.running || G.touchSprint || G.keys.has(keybinds.run) || G.keys.has('ShiftRight');
   const speedMul = (G.boostTimer > 0 ? 1.32 : 1.0) * (G.sizeMode === 2 && (selected === 'Slime' || selected === 'Herobrine') ? 1.2 : 1) * (G.sizeMode === 1 && (selected === 'Slime' || selected === 'Herobrine') ? 0.85 : 1);
   const targetSpeed = (sprinting ? RUN_SPEED : WALK_SPEED) * speedMul * (Hack.speed && hackUser() ? 2 : 1);
+  const crouchSpeed = window.__mspCrouch ? window.__mspCrouch.speedMul() : 1; // crouch walk is slower (js/crouch.js)
   const accel = G.onGround ? 18 : 11;
-  const tx = mv.x * targetSpeed;
-  const tz = mv.z * targetSpeed;
+  const tx = mv.x * targetSpeed * crouchSpeed;
+  const tz = mv.z * targetSpeed * crouchSpeed;
   G.vx += (tx - G.vx) * Math.min(1, accel * dt);
   G.vz += (tz - G.vz) * Math.min(1, accel * dt);
 
@@ -3094,7 +3098,7 @@ function update(dt, nowMs) {
     if (G.y > G.cp.y + 22 && G.vy > 0) G.vy = 0;
     G.jumpBuf = 0;
   } else {
-    G.vy += GRAVITY * dt;
+    G.vy += GRAVITY * gravityMul * dt;
     // Creeper walks with normal grounded physics. The cute hop is visual only (animateCharacter).
   }
 
@@ -3339,7 +3343,8 @@ function updateCamera(dt, time) {
     camZ = G.explode.head.position.z;
   }
   const targetX = camX + Math.sin(G.camYaw) * hDist;
-  const targetY = camY + 1.5 + vDist;
+  const crouchDrop = window.__mspCrouch ? window.__mspCrouch.camDrop() : 0; // lower eye height while crouched
+  const targetY = camY + 1.5 + vDist - crouchDrop;
   const targetZ = camZ + Math.cos(G.camYaw) * hDist;
 
   // Occlusion: if a start sign / arch is between the camera and the player, pull the camera in front of it
@@ -3369,7 +3374,7 @@ function updateCamera(dt, time) {
     sx = (Math.random() - 0.5) * G.shake;
     sy = (Math.random() - 0.5) * G.shake;
   }
-  camera.lookAt(camX + sx, camY + 1.25 + sy, camZ);
+  camera.lookAt(camX + sx, camY + 1.25 + sy - crouchDrop, camZ);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3700,6 +3705,17 @@ function updateNowPlaying() {
 
 /* Memes */
 const MEMES = ['OH MY GAWD WHAT IS THAT?', 'OMG WHAT IS THAT?', 'OMG WHAT IS THAT?! (2)', 'WHAT THE HELLLLL', 'WAT DA', 'TRIGGER', "OH THAT'S PRETTY GOOD!"];
+/* Monster School meme sounds (from the MS sound-effects playlist; no "OMG what is that") */
+const MS_MEMES = [
+  ['😐 BRUH', 'bruh.mp3'], ['🐱 HUH?', 'huh-cat.mp3'], ['👌 NOICE', 'noice.mp3'], ['🙅 NOPE', 'nope.mp3'],
+  ['🎉 TADAAH', 'tadaah.mp3'], ['🎻 SAD VIOLIN', 'sad-violin.mp3'], ['😇 HEAVENLY MUSIC', 'heavenly.mp3'], ['🦗 CRICKETS', 'crickets.mp3'],
+  ['😱 WILHELM SCREAM', 'wilhelm.mp3'], ['👉 JUST DO IT', 'just-do-it.mp3'], ['🥛 HE NEEDS SOME MILK', 'milk.mp3'], ["🎶 RUE'S WHISTLE", 'rue-whistle.mp3'],
+  ['👟 WHAT ARE THOSE?!', 'what-are-those.mp3'], ['😎 THAT WAS LEGITNESS', 'legitness.mp3'], ['🐑 SCREAMING SHEEP', 'sheep.mp3'],
+  ['😏 EZ', 'ez.mp3'], ['🖤 DARTH VADER NOOO', 'vader-no.mp3'], ['🚨 FBI OPEN UP!', 'fbi.mp3'], ['💀 WASTED (GTA)', 'wasted-gta.mp3'],
+  ['🛡️ THIS IS SPARTA!', 'sparta.mp3']
+];
+const MS_MEME_FILES = {};
+MS_MEMES.forEach(([label, file]) => { MEMES.push(label); MS_MEME_FILES[label] = 'sounds/ms-memes/' + file; });
 let voiceOn = store.get('voice', true);
 $('voiceChk').checked = voiceOn;
 $('voiceChk').onchange = () => { voiceOn = $('voiceChk').checked; store.set('voice', voiceOn); };
@@ -3707,7 +3723,7 @@ $('voiceChk').onchange = () => { voiceOn = $('voiceChk').checked; store.set('voi
 MEMES.forEach(m => {
   const b = document.createElement('button');
   b.className = 'btn meme-item';
-  b.textContent = '😂 ' + m;
+  b.textContent = MS_MEME_FILES[m] ? m : '😂 ' + m;
   b.onclick = () => {
     closeOverlay('memes');
     playMeme(m);
@@ -4047,6 +4063,7 @@ const ClipBank = {
   url(file) {
     const emb = window.__MSP_AUDIO;
     if (emb && emb[file]) return emb[file];
+    if (file.indexOf('/') >= 0) return file;
     return 'audio/' + file;
   },
   el(file) {
@@ -4128,6 +4145,7 @@ const ClipBank = {
     if (!AudioSys.fileAudio || AudioSys.fileAudio.paused) AudioSys.startMusic();
   }
 }, { capture: true, passive: true }));
+Object.assign(ClipBank.files, MS_MEME_FILES);
 setTimeout(() => ClipBank.preloadAll(), 300);
 
 /* ---------------- GTA-style WASTED effects ---------------- */
@@ -4162,7 +4180,7 @@ function updateWastedSlowMo(dt, time) {
     }
   }
   if (wastedFx.reason === 'fell' || !G.onGround) {
-    G.vy += GRAVITY * sdt;
+    G.vy += GRAVITY * gravityMul * sdt;
     G.x += G.vx * sdt * 0.6; G.z += G.vz * sdt * 0.6;
     G.y += G.vy * sdt;
   } else {
@@ -4808,14 +4826,16 @@ function makeBow(arm) {
   bow.add(grip);
   for (const sgn of [-1, 1]) {
     const limb = new THREE.Mesh(boxGeo, wood);
-    limb.scale.set(0.06, 0.34, 0.07);
-    limb.position.set(0, sgn * 0.26, 0.07);
-    limb.rotation.x = -sgn * 0.35;
+    // limbs/tips are joined end-to-end (they used to have gaps, so from the side
+    // the bow looked like broken floating pieces while the arm swung in the dance)
+    limb.scale.set(0.06, 0.36, 0.07);
+    limb.position.set(0, sgn * 0.25, 0.06);
+    limb.rotation.x = sgn * 0.38;
     bow.add(limb);
     const tip = new THREE.Mesh(boxGeo, woodDark);
-    tip.scale.set(0.055, 0.16, 0.06);
-    tip.position.set(0, sgn * 0.46, 0.17);
-    tip.rotation.x = -sgn * 0.9;
+    tip.scale.set(0.055, 0.17, 0.06);
+    tip.position.set(0, sgn * 0.45, 0.165);
+    tip.rotation.x = sgn * 0.73;
     bow.add(tip);
   }
   const string = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ color: 0xeeeeee }));
@@ -4921,55 +4941,68 @@ const SKINS = {
     { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#2b2b2b', '#4a4a4a'] },
     { id: 'hacker', name: 'Hacker Neon', price: 15, fx: 'neonGreen', acc: ['visor'], badge: ['#0b1f0b', '#39ff5a'] },
     { id: 'king', name: 'Golden King', price: 30, fx: 'gold', acc: ['crown'], badge: ['#d4a017', '#ffe45c'] },
-    { id: 'galaxy', name: 'Shadow Galaxy', price: 50, fx: 'cosmic', acc: ['starring', 'galaxyeyes'], badge: ['#1a0b3a', '#8a5cff'] }
+    { id: 'galaxy', name: 'Shadow Galaxy', price: 50, fx: 'cosmic', acc: ['starring', 'galaxyeyes'], badge: ['#1a0b3a', '#8a5cff'] },
+    { id: 'newyear', name: 'New Year Santa', price: 0, fx: null, acc: ['santahat', 'scarf'], badge: ['#d92424', '#ffffff'] }
   ],
   'Herobrine': [
     { id: 'classic', name: 'Classic Teacher', price: 0, fx: null, badge: ['#00a8a8', '#3b2210'] },
     { id: 'professor', name: 'Suit & Tie Professor', price: 15, fx: 'suit', acc: ['glasses', 'professor'], badge: ['#222a44', '#b02a2a'] },
     { id: 'god', name: 'Golden God', price: 30, fx: 'gold', acc: ['halo'], badge: ['#e0b420', '#fff3a0'] },
-    { id: 'void', name: 'Void Shadow', price: 50, fx: 'voidking', acc: ['aura', 'voidhalo', 'voideyes'], badge: ['#120a1e', '#6a2bd9'] }
+    { id: 'void', name: 'Void Shadow', price: 50, fx: 'voidking', acc: ['aura', 'voidhalo', 'voideyes'], badge: ['#120a1e', '#6a2bd9'] },
+    { id: 'astronaut', name: 'Mars Astronaut', price: 0, fx: 'astrosuit', acc: ['spacehelmet'], badge: ['#f2f4f8', '#d93636'] },
+    { id: 'newyear', name: 'New Year Santa', price: 0, fx: null, acc: ['santahat', 'scarf'], badge: ['#d92424', '#ffffff'] }
   ],
   'Ghast': [
     { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#ececec', '#c2c2c2'] },
     { id: 'pastel', name: 'Happy Pastel Pink', price: 15, fx: 'pink', acc: ['bow'], badge: ['#ffd1e6', '#ff8fc0'] },
     { id: 'gold', name: 'Golden Ghast', price: 30, fx: 'gold', badge: ['#e0b420', '#fff3a0'] },
-    { id: 'nether', name: 'Nether King', price: 50, fx: 'netherking', acc: ['bigcrown', 'nethereyes'], badge: ['#7a1a1a', '#ff5a2a'] }
+    { id: 'nether', name: 'Nether King', price: 50, fx: 'netherking', acc: ['bigcrown', 'nethereyes'], badge: ['#7a1a1a', '#ff5a2a'] },
+    { id: 'newyear', name: 'New Year Santa', price: 0, fx: null, acc: ['santahat', 'scarf'], badge: ['#d92424', '#ffffff'] }
   ],
   'Creeper': [
     { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#3fae3a', '#1f6e1f'] },
     { id: 'charged', name: 'Charged Blue Glow', price: 15, fx: 'charged', acc: ['aura'], badge: ['#3a7bff', '#9fd0ff'] },
     { id: 'tuxedo', name: 'Tuxedo Creeper', price: 30, fx: 'tuxedo', acc: ['bowtie'], badge: ['#111111', '#ffffff'] },
-    { id: 'diamond', name: 'Golden Diamond', price: 50, fx: 'golddiamond', acc: ['spindiamond', 'creepglow'], badge: ['#e0b420', '#5ff0ff'] }
+    { id: 'diamond', name: 'Golden Diamond', price: 50, fx: 'golddiamond', acc: ['spindiamond', 'creepglow'], badge: ['#e0b420', '#5ff0ff'] },
+    { id: 'astronaut', name: 'Mars Astronaut', price: 0, fx: 'astrosuit', acc: ['spacehelmet'], badge: ['#f2f4f8', '#3fae3a'] },
+    { id: 'newyear', name: 'New Year Santa', price: 0, fx: null, acc: ['santahat', 'scarf'], badge: ['#d92424', '#ffffff'] }
   ],
   'Zombie Pigman': [
     { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#e39a9a', '#5d8a4a'] },
     { id: 'samurai', name: 'Golden Samurai', price: 15, fx: 'gold', acc: ['helmet'], badge: ['#d4a017', '#8a1a1a'] },
     { id: 'party', name: 'Party Hat', price: 30, fx: 'party', acc: ['partyhat'], badge: ['#ff5ad1', '#5ad1ff'] },
-    { id: 'cyber', name: 'Crimson Warlord', price: 50, fx: 'warlord', acc: ['samuraicrest', 'embers', 'piggoldeyes'], badge: ['#6e1020', '#f0c43a'] }
+    { id: 'cyber', name: 'Crimson Warlord', price: 50, fx: 'warlord', acc: ['samuraicrest', 'embers', 'piggoldeyes'], badge: ['#6e1020', '#f0c43a'] },
+    { id: 'newyear', name: 'New Year Santa', price: 0, fx: null, acc: ['santahat', 'scarf'], badge: ['#d92424', '#ffffff'] }
   ],
   'Slime': [
     { id: 'classic', name: 'Classic Green', price: 0, fx: null, badge: ['#74e058', '#3f9a2e'] },
     { id: 'magma', name: 'Magma Orange', price: 15, fx: 'magma', badge: ['#ff7a1a', '#ffd23a'] },
     { id: 'ice', name: 'Ice Crystal Blue', price: 30, fx: 'ice', acc: ['crystal'], badge: ['#7fd8ff', '#d8f6ff'] },
-    { id: 'rainbow', name: 'Rainbow Galaxy', price: 50, fx: 'rainbow', acc: ['stars'], badge: ['#ff5ad1', '#5cff8a'] }
+    { id: 'rainbow', name: 'Rainbow Galaxy', price: 50, fx: 'rainbow', acc: ['stars'], badge: ['#ff5ad1', '#5cff8a'] },
+    { id: 'newyear', name: 'New Year Santa', price: 0, fx: null, acc: ['santahat', 'scarf'], badge: ['#d92424', '#ffffff'] }
   ],
   'Enderman': [
     { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#161616', '#d85aff'] },
     { id: 'invert', name: 'White Invert Ender', price: 15, fx: 'invert', badge: ['#f2f2f2', '#b45cff'] },
     { id: 'royal', name: 'Royal Purple', price: 30, fx: 'royal', acc: ['crown'], badge: ['#5a2a9a', '#ffe45c'] },
-    { id: 'cyber', name: 'Cyber Neon', price: 50, fx: 'cyberender', acc: ['visor', 'endersparks'], badge: ['#101828', '#ff3ad1'] }
+    { id: 'cyber', name: 'Cyber Neon', price: 50, fx: 'cyberender', acc: ['visor', 'endersparks'], badge: ['#101828', '#ff3ad1'] },
+    { id: 'astronaut', name: 'Mars Astronaut', price: 0, fx: 'astrosuit', acc: ['spacehelmet'], badge: ['#f2f4f8', '#d85aff'] },
+    { id: 'newyear', name: 'New Year Santa', price: 0, fx: null, acc: ['santahat', 'scarf'], badge: ['#d92424', '#ffffff'] }
   ],
   'Zombie': [
     { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#4a8a4a', '#3a6aa8'] },
     { id: 'uniform', name: 'School Uniform', price: 15, fx: 'uniform', acc: ['tie'], badge: ['#ffffff', '#243a7a'] },
     { id: 'diamond', name: 'Diamond Armor', price: 30, fx: 'diamond', acc: ['armor'], badge: ['#5ff0ff', '#2aa8c8'] },
-    { id: 'gold', name: 'Royal Knight', price: 50, fx: 'royalknight', acc: ['crown'], badge: ['#e0b420', '#2a4ad0'] }
+    { id: 'gold', name: 'Royal Knight', price: 50, fx: 'royalknight', acc: ['crown'], badge: ['#e0b420', '#2a4ad0'] },
+    { id: 'spacehelmet', name: 'Mars Space Helmet', price: 0, fx: null, acc: ['spacehelmet'], badge: ['#bfefff', '#4a8a4a'] },
+    { id: 'newyear', name: 'New Year Santa', price: 0, fx: null, acc: ['santahat', 'scarf'], badge: ['#d92424', '#ffffff'] }
   ],
   'Skeleton': [
     { id: 'classic', name: 'Classic', price: 0, fx: null, badge: ['#d6d6d6', '#8a8a8a'] },
     { id: 'stray', name: 'Stray Ice Blue', price: 15, fx: 'ice', acc: ['hood'], badge: ['#9fd0e8', '#e8f8ff'] },
     { id: 'archer', name: 'Golden Archer', price: 30, fx: 'gold', acc: ['quiver'], badge: ['#e0b420', '#8a5a2b'] },
-    { id: 'cyber', name: 'Phantom Ice Archer', price: 50, fx: 'icearcher', acc: ['icecrown', 'icebow', 'iceeyes'], badge: ['#14203a', '#7fe8ff'] }
+    { id: 'cyber', name: 'Phantom Ice Archer', price: 50, fx: 'icearcher', acc: ['icecrown', 'icebow', 'iceeyes'], badge: ['#14203a', '#7fe8ff'] },
+    { id: 'newyear', name: 'New Year Santa', price: 0, fx: null, acc: ['santahat', 'scarf'], badge: ['#d92424', '#ffffff'] }
   ]
 };
 const SkinState = {
@@ -4981,7 +5014,7 @@ function equippedSkin(char) {
   const id = SkinState.equip[char] || 'classic';
   return skinList(char).find(s => s.id === id) || skinList(char)[0];
 }
-function ownsSkin(char, id) { return id === 'classic' || (SkinState.owned[char] || []).includes(id); }
+function ownsSkin(char, id) { const s = skinList(char).find(x => x.id === id); return id === 'classic' || (s && s.price === 0) || (SkinState.owned[char] || []).includes(id); }
 function saveSkins() { store.set('skinOwned', SkinState.owned); store.set('skinEquip', SkinState.equip); }
 
 function rgb2hsl(r, g, b) {
@@ -5119,11 +5152,13 @@ function skinMaterial(m, fx) {
   }
   return c;
 }
-function applySkinToCharacter(ch, charName) {
-  const skin = equippedSkin(charName);
+function applySkinToCharacter(ch, charName, skinOverride) {
+  const skin = skinOverride || equippedSkin(charName);
   ch.userData.skinId = skin.id;
   if (skin.fx === 'suit' && charName === 'Herobrine') {
     applyProfessorSuit(ch);
+  } else if (skin.fx === 'astrosuit') {
+    applyAstronautSuit(ch);
   } else if (skin.fx === 'warlord' || skin.fx === 'royalknight' || skin.fx === 'icearcher' || skin.fx === 'voidking') {
     applyDesignedArmor(ch, skin.fx);
   } else if (skin.fx) {
@@ -5140,6 +5175,38 @@ function applySkinToCharacter(ch, charName) {
 
 /* ---- Professor suit: replace Herobrine's teal shirt with a real suit ---- */
 function profTex(rows, pal, key) { return texMat(rows, pal, key); }
+
+/* ---- Mars Astronaut Suit (canon Platabush white suit with red+blue chest stripes + dark grey boots/cuffs) ---- */
+function applyAstronautSuit(ch) {
+  const pal = { w: '#eef1f6', W: '#dce2ea', g: '#c5cdd8', d: '#3d4450', k: '#262b34', r: '#e03131', b: '#2b6cb0' };
+  const front = texMat([
+    'wWwwwwWw','WwwwwwwW','wwrrrrww','wWwwwwWw','wwbbbbww','WwwwwwwW',
+    'wggggggw','WwwwwwwW','wWwwwwWw','WwwwwwwW','gWwwwwWg','dddddddd'
+  ], pal, 'astro_front_v1');
+  const side = texMat([
+    'wWww','Wwww','wWww','Wwww','wWww','Wwww','wggw','Wwww','wWww','Wwww','gWwg','dddd'
+  ], pal, 'astro_side_v1');
+  const arm = texMat([
+    'wWww','Wwww','wWww','Wwww','wWww','Wwww','wWww','Wwww','dddd','dkkd','kkkk','kkkk'
+  ], pal, 'astro_arm_v1');
+  const leg = texMat([
+    'wWww','Wwww','wWww','Wwww','wWww','Wwww','wWww','Wwww','dddd','dkkd','kkkk','kkkk'
+  ], pal, 'astro_leg_v1');
+  const parts = ch.userData.parts;
+  const head = parts && parts.head;
+  ch.children.forEach(o => {
+    if (o.isMesh && o !== head && !(o.userData && o.userData.noSkin)) {
+      o.material = [side, side, side, side, front, side];
+    }
+  });
+  for (const a of (parts && parts.arms || [])) {
+    a.traverse(o => { if (o.isMesh && !(o.userData && o.userData.noSkin)) o.material = arm; });
+  }
+  for (const l of (parts && parts.legs || [])) {
+    l.traverse(o => { if (o.isMesh && !(o.userData && o.userData.noSkin)) o.material = leg; });
+  }
+}
+
 function applyProfessorSuit(ch) {
   const jacket = { j: '#23262e', J: '#2c303a', k: '#1a1c22', w: '#f6f6f6', W: '#e4e6ea', r: '#e0202a', R: '#b0141c', s: '#c68f6a', S: '#ba825e' };
   const torsoFront = profTex([
@@ -5322,6 +5389,28 @@ function addSkinAccessories(ch, list, skin) {
       const pom = new THREE.Mesh(new THREE.SphereGeometry(H.s * 0.1, 6, 6), new THREE.MeshBasicMaterial({ color: 0xfff36a }));
       pom.position.set(H.x, H.top + H.s * 0.92, 0);
       grp.add(pom);
+    } else if (a === 'santahat') {
+      // Canon Platabush voxel stepped red Santa hat with white brim & hanging white pom-pom
+      const bw = H.s * 1.12, bd = (H.sz || H.s) * 1.12, bh = Math.max(0.11, H.s * 0.2);
+      accMesh(grp, H.x, H.top + bh * 0.45, 0, bw, bh, bd, 0xf8fbff);
+      accMesh(grp, H.x + H.s * 0.03, H.top + bh + H.s * 0.14, 0, H.s * 0.92, H.s * 0.28, (H.sz || H.s) * 0.92, 0xd92424);
+      accMesh(grp, H.x + H.s * 0.10, H.top + bh + H.s * 0.36, 0, H.s * 0.68, H.s * 0.24, (H.sz || H.s) * 0.68, 0xc81d25);
+      accMesh(grp, H.x + H.s * 0.22, H.top + bh + H.s * 0.54, 0, H.s * 0.44, H.s * 0.20, (H.sz || H.s) * 0.44, 0xd92424);
+      accMesh(grp, H.x + H.s * 0.38, H.top + bh + H.s * 0.46, 0, H.s * 0.24, H.s * 0.20, (H.sz || H.s) * 0.24, 0xb8181f);
+      const ps = Math.max(0.12, H.s * 0.22);
+      accMesh(grp, H.x + H.s * 0.48, H.top + bh + H.s * 0.34, 0, ps, ps, ps, 0xffffff);
+    } else if (a === 'scarf') {
+      const isBig = H.s > 0.95;
+      const sy = isBig ? (H.y - H.s * 0.38) : (H.y - H.s * 0.54);
+      const sw = isBig ? H.s * 1.04 : H.s * 0.88;
+      const sd = isBig ? (H.sz || H.s) * 1.04 : (H.sz || H.s) * 0.78;
+      const sh = Math.max(0.10, H.s * 0.18);
+      accMesh(grp, H.x, sy, 0, sw, sh, sd, 0xd92424);
+      accMesh(grp, H.x, sy, sd * 0.51, sw * 0.36, sh * 0.92, 0.04, 0xf8fbff);
+      if (!isBig) {
+        accMesh(grp, H.x + sw * 0.24, sy - sh * 1.5, sd * 0.46, sw * 0.22, sh * 2.2, 0.08, 0xd92424);
+        accMesh(grp, H.x + sw * 0.24, sy - sh * 2.5, sd * 0.47, sw * 0.22, sh * 0.55, 0.08, 0xf8fbff);
+      }
     } else if (a === 'glasses') {
       const z = H.front + 0.012;
       const ey = H.y + H.s * 0.02;
@@ -6171,6 +6260,7 @@ function bossHittable() {
 }
 function bossDamage(dmg, label) {
   if (!bossHittable()) return false;
+  if (window.__coopBoss && !window.__coopBoss.applying) { try { window.__coopBoss.onDamage(dmg); } catch (e) {} }
   Boss.hp -= dmg;
   Boss.flash = 0.18;
   Boss.hitCount++;
@@ -6461,6 +6551,7 @@ function bossKeyAction(n) {
 /* ---------- bottle flip stun (any character) ---------- */
 function bossBottleStun() {
   if (!bossHittable()) return;
+  if (window.__coopBoss && !window.__coopBoss.applying) { try { window.__coopBoss.onStun(); } catch (e) {} }
   Boss.stun = 3.0;
   bossSfx('shock');
   bossBanner('OMG! BOTTLE FLIP!', 'boss-omg', 2200);
@@ -6681,6 +6772,7 @@ function makeVictoryCrown() {
 }
 function bossStartVictory(deleted) {
   if (Boss.phase === 'victory') return;
+  if (window.__coopBoss && !window.__coopBoss.applying) { try { window.__coopBoss.onWin(Boss.win && Boss.win.start, deleted); } catch (e) {} }
   const wasArena = Boss.phase === 'arena' || Boss.inArena;
   Boss.phase = 'victory';
   Boss.victory = { t: 0, arena: wasArena, deleted, bonk: false, landed: false, crown: null };
@@ -6692,7 +6784,11 @@ function bossStartVictory(deleted) {
   closeFlipBar();
   G.vx = 0; G.vy = 0; G.vz = 0;
   // reward
-  G.coins += 30; G.totalCoins += 30; store.set('totalCoins', G.totalCoins);
+  // co-op: if a friend beat the boss while you were not in the fight, their win is not added to your save
+  if (!window.__mspRemoteVictory) {
+    G.coins += 30; G.totalCoins += 30; store.set('totalCoins', G.totalCoins);
+    try { store.set('bossWins', (Number(store.get('bossWins', 0)) || 0) + 1); } catch (e) {}
+  }
   updateHud();
   bossSfx('victory');
   if (Boss.root) {
@@ -6875,6 +6971,8 @@ function bossAttachCrown(crown) {
   crown.scale.setScalar(1);
   Boss.crown = crown;
   Boss.hasCrown = true;
+  // remember the Victory Crown so it is kept after reload / new run (js/saves.js)
+  if (!window.__mspRemoteVictory) { try { store.set('victoryCrown', true); } catch (e) {} }
 }
 function bossFinishVictory() {
   const v = Boss.victory;
@@ -7229,6 +7327,8 @@ function bossOnReset() {
   bossRemoveArena();
   if (Boss.crown && Boss.crown.parent) Boss.crown.parent.remove(Boss.crown);
   Boss.crown = null; Boss.hasCrown = false;
+  // a crown you earned before stays yours (saved progress)
+  try { if (store.get('victoryCrown', false) === true && player) bossAttachCrown(makeVictoryCrown()); } catch (e) {}
   bossHidePrompt();
 }
 
@@ -7329,6 +7429,43 @@ window.__msp = {
   generateNextStage, openOverlay, closeOverlay, keybinds
 };
 window.__msp.Boss = Boss;
+// ---- co-op multiplayer hooks (js/coop.js) ----
+window.__msp.setWorldSeed = (n) => { worldSeed = (n >>> 0) || 20261227; };
+window.__msp.getWorldSeed = () => worldSeed;
+window.__msp.playerMesh = () => player;
+window.__msp.makeCharacterWithSkin = (char, skinId) => {
+  const prev = SkinState.equip[char];
+  const want = skinList(char).find(s => s.id === skinId) ? skinId : 'classic';
+  SkinState.equip[char] = want;
+  try { return makeCharacter(char); }
+  finally { if (prev === undefined) delete SkinState.equip[char]; else SkinState.equip[char] = prev; }
+};
+window.__msp.resetRun = (...a) => resetRun(...a);
+window.__msp.spinSkinBits = spinSkinBits;
+window.__msp.headInfo = headInfo;
+window.__msp.makeVictoryCrown = makeVictoryCrown;
+window.__msp.bossDamage = (d, l) => bossDamage(d, l);
+window.__msp.bossBottleStun = () => bossBottleStun();
+window.__msp.bossStartVictory = (d) => bossStartVictory(d);
+window.__msp.updateHud = updateHud;
+window.__msp.AudioSys = AudioSys;
+window.__msp.toast = toast;
+window.__msp.spawnBurst = spawnBurst;
+window.__msp.setGravityMul = (m) => { gravityMul = m > 0 ? m : 1.0; };
+window.__msp.setWorldVisible = (v) => { worldGroup.visible = !!v; };
+window.__msp.addLocalCoins = (n) => {
+  if (!n || n <= 0) return;
+  G.coins = (G.coins || 0) + n;
+  G.totalCoins = (G.totalCoins || 0) + n;
+  store.set('totalCoins', G.totalCoins);
+  updateHud();
+};
+window.__msp.equipFreeSkin = (charName, skinId) => {
+  if (!SKINS[charName]) return;
+  SkinState.equip[charName] = skinId;
+  saveSkins();
+  if (selected === charName) setCharacter(charName);
+};
 window.__msp.bossDebug = {
   gotoStage(n) {
     while (W.nextStageId < n + 4) generateNextStage();
@@ -7385,3 +7522,6 @@ ensureShop();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => { try { reg.update(); } catch (e) {} }).catch(() => {}); });
 }
+
+// Crouch walking (js/crouch.js)
+// crouch.js hidden until ready
