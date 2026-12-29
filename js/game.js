@@ -3712,7 +3712,7 @@ const MS_MEMES = [
   ['😱 WILHELM SCREAM', 'wilhelm.mp3'], ['👉 JUST DO IT', 'just-do-it.mp3'], ['🥛 HE NEEDS SOME MILK', 'milk.mp3'], ["🎶 RUE'S WHISTLE", 'rue-whistle.mp3'],
   ['👟 WHAT ARE THOSE?!', 'what-are-those.mp3'], ['😎 THAT WAS LEGITNESS', 'legitness.mp3'], ['🐑 SCREAMING SHEEP', 'sheep.mp3'],
   ['😏 EZ', 'ez.mp3'], ['🖤 DARTH VADER NOOO', 'vader-no.mp3'], ['🚨 FBI OPEN UP!', 'fbi.mp3'], ['💀 WASTED (GTA)', 'wasted-gta.mp3'],
-  ['🛡️ THIS IS SPARTA!', 'sparta.mp3']
+  ['🛡️ THIS IS SPARTA!', 'sparta.mp3'], ['👞 ONE TWO, BUCKLE MY SHOE', 'buckle-my-shoe.mp3']
 ];
 const MS_MEME_FILES = {};
 MS_MEMES.forEach(([label, file]) => { MEMES.push(label); MS_MEME_FILES[label] = 'sounds/ms-memes/' + file; });
