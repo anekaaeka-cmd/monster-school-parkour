@@ -161,9 +161,9 @@ function init(M) {
     headTop(root, mesh, tmpV);
     const bx = tmpV.x, baseY = tmpV.y, bz = tmpV.z;
     if (fx.sticker) {
-      const h = 1.9;
+      const h = 1.9 * 0.7; // ~30% smaller so it clears the name tag
       fx.sticker.scale.set(h * stickerAspect, h, 1);
-      fx.sticker.position.set(bx, baseY + 1.35 + Math.sin(t * 2.2) * 0.08, bz);
+      fx.sticker.position.set(bx, baseY + 1.9 + Math.sin(t * 2.2) * 0.08, bz); // lifted above the name tag
       fx.sticker.visible = visible && !!stickerTex;
     }
     fx.zzz.forEach((z, i) => {
@@ -173,7 +173,7 @@ function init(M) {
       const s = 0.4 + k * 0.4;
       z.scale.set(s * 1.3, s, 1);
       z.material.opacity = Math.sin(k * Math.PI);
-      z.visible = visible;
+      z.visible = false; // floating Zzz hidden: the AFK sticker already says AFK
     });
   }
 

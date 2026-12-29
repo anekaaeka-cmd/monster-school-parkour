@@ -3,12 +3,21 @@
 // Mars (low-G + Walk-in Crashed Rocket + Mars Bot + Rocks + Teacher Squish),
 // PvP Arena (cartoon POW! hits, 5 hearts, Best-of-3), Archery Range (bullseye +50 coins).
 import * as THREE from '../vendor/three.module.js';
+import { createMarsBotSystem } from './marsbot.js';
+import { createMarsBunkerSystem } from './bunker.js';
+import { createMarsBossSystem } from './marsboss.js';
+import { createMarsWorld } from './marsworld.js';
 import { createClassroomSystem } from './classroom.js';
-// Other unready arena subsystems hidden in this published build
+import { createDayNightSystem } from './daynight.js';
+import { createVillageSystem } from './village.js';
+import { createNewYearSystem } from './newyear.js';
 
 export const ARENA_LIST = [
   { id: 'parkour', ico: '🏃', name: 'Parkour',        desc: 'Endless obby + bosses' },
-  { id: 'school',  ico: '🏫', name: 'Monster School', desc: 'School + classroom + cafeteria' },
+  { id: 'school',  ico: '🏫', name: 'Monster School', desc: 'Desert school + classroom + cafeteria' },
+  { id: 'newyear', ico: '🎄', name: 'New Year School', desc: 'Snowy school, gifts & snowballs' },
+  { id: 'village', ico: '🏘️', name: 'Village',        desc: 'Go to the village next to Monster School' },
+  { id: 'mars',    ico: '🚀', name: 'Mars',           desc: 'Low-G, Mars Bot, rocket & rocks' },
   { id: 'pvp',     ico: '⚔️', name: 'PvP Arena',      desc: 'Cartoon POW! fights (Best of 3)' },
   { id: 'archery', ico: '🏹', name: 'Archery Range',  desc: 'Red/white target (+50 bullseye)' }
 ];
@@ -251,15 +260,14 @@ export function initArenas(M, Coop) {
     preSuitSkin: {}
   };
 
-  const _noop = () => ({ build(){}, mount(){}, unmount(){}, update(){}, updateCamera(){}, cleanup(){}, clearArenaBindings(){}, scanArenaClouds(){}, applyBeforeRender(){}, renderHudActions(){ return false; }, buildVillage(){}, teleportSpot(){ return { x:0, z:8.5, yaw:Math.PI }; }, playerThrowRock(){}, HX:14.5, HZ:-1.5, HATCH_W:3.2, HATCH_D:4.4 });
-  const marsBot = _noop();
-  const marsBunker = _noop();
-  const marsBoss = _noop();
-  const marsWorld = _noop();
+  const marsBot = createMarsBotSystem(M, Coop, ctx);
+  const marsBunker = createMarsBunkerSystem(M, Coop, ctx, marsBot);
+  const marsBoss = createMarsBossSystem(M, Coop, ctx, marsBot);
+  const marsWorld = createMarsWorld(M, Coop, ctx, marsBunker, marsBoss);
   const classroom = createClassroomSystem(M, Coop, ctx);
-  const dayNight = _noop();
-  const village = _noop();
-  const newYear = _noop();
+  const dayNight = createDayNightSystem(M, Coop, ctx);
+  const village = createVillageSystem(M, Coop, ctx, dayNight);
+  const newYear = createNewYearSystem(M, Coop, ctx);
 
   // Inject Arena UI CSS
   if (!document.getElementById('msp-arena-style')) {

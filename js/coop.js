@@ -764,6 +764,15 @@ function init(M) {
     if (m.sc && r.mesh) r.mesh.scale.setScalar(m.sc);
     r.flip = !!m.fl;
     r.crouch = !!m.ck; // crouch walking (js/crouch.js); missing on older clients = standing
+    // shock eyes (js/marsworld.js): sh = seconds left, sd = full duration, sn = trigger counter.
+    // Older clients don't send these fields -> no shock eyes.
+    if (typeof m.sh === 'number') {
+      const sn = typeof m.sn === 'number' ? m.sn : 0;
+      if (m.sh > 0 && (sn !== r.shockSn || !(r.shockLeft > 0))) { r.shockT = Math.max(0.0001, (+m.sd || 1.6) - m.sh); r.shockDur = +m.sd || 1.6; }
+      r.shockSn = sn;
+      r.shockLeft = Math.max(0, m.sh);
+      if (typeof m.sd === 'number') r.shockDur = m.sd;
+    }
     if (m.name && cleanName(m.name) !== r.name) { r.name = cleanName(m.name); updateTag(r); }
   }
 
@@ -1105,6 +1114,20 @@ function init(M) {
   }
 
   /* ---------------- per-frame ---------------- */
+  // Local shock-eyes state, published so friends see the same pop-out eyes.
+  const shockSync = { n: 0, was: false };
+  function shockFields() {
+    try {
+      const mw = window.__mspArenas && window.__mspArenas.marsWorld;
+      const sh = mw && mw.shock;
+      const on = !!(sh && sh.t > 0);
+      if (on && !shockSync.was) shockSync.n++;
+      shockSync.was = on;
+      if (!on) return { sh: 0, sn: shockSync.n };
+      return { sh: r2(Math.max(0.01, sh.dur - sh.t)), sd: r2(sh.dur), sn: shockSync.n };
+    } catch (e) { return {}; }
+  }
+
   function localPacket() {
     const p = M.playerMesh();
     return {
@@ -1112,7 +1135,8 @@ function init(M) {
       x: r2(G.x), y: r2(G.y), z: r2(G.z), f: r2(G.facing), vy: r2(G.vy), g: G.onGround ? 1 : 0,
       st: G.stage, cr: M.Boss && M.Boss.hasCrown ? 1 : 0,
       sc: r2(p ? p.scale.x : 1), fl: G.bottle ? 1 : 0,
-      ck: G.crouch ? 1 : 0
+      ck: G.crouch ? 1 : 0,
+      ...shockFields()
     };
   }
 

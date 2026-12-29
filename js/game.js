@@ -7524,4 +7524,4 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 
 // Crouch walking (js/crouch.js)
-// crouch.js hidden until ready
+import('./crouch.js').catch((e) => console.warn('crouch load failed', e));
