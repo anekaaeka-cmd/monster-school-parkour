@@ -1,4 +1,4 @@
-const CACHE = 'msp-obby-v51';
+const CACHE = 'msp-obby-v52';
 const ASSETS = [
   './',
   './index.html',
@@ -36,6 +36,7 @@ const ASSETS = [
   './audio/meme-pretty-good.mp3',
   './audio/wasted.mp3',
   './sounds/ms-memes/bruh.mp3',
+  './sounds/ms-memes/buckle-my-shoe.mp3',
   './sounds/ms-memes/huh-cat.mp3',
   './sounds/ms-memes/noice.mp3',
   './sounds/ms-memes/nope.mp3',
