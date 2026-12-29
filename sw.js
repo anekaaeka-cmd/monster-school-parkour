@@ -1,4 +1,4 @@
-const CACHE = 'msp-obby-v50';
+const CACHE = 'msp-obby-v51';
 const ASSETS = [
   './',
   './index.html',
@@ -12,6 +12,14 @@ const ASSETS = [
   './js/classroom.js',
   './js/emotes.js',
   './js/afk.js',
+  './js/daynight.js',
+  './js/village.js',
+  './js/newyear.js',
+  './js/marsbot.js',
+  './js/bunker.js',
+  './js/marsboss.js',
+  './js/marsworld.js',
+  './js/crouch.js',
   './manifest.webmanifest',
   './vendor/three.module.js',
   './vendor/three.core.js',
