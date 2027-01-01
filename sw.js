@@ -1,10 +1,11 @@
-const CACHE = 'msp-obby-v55';
+const CACHE = 'msp-obby-v56';
 const ASSETS = [
   './',
   './index.html',
   './style.css',
   './js/saves.js',
   './js/game.js',
+  './js/parkour2.js',
   './js/coop.js',
   './js/lift.js',
   './js/net.js',
@@ -15,12 +16,14 @@ const ASSETS = [
   './js/daynight.js',
   './js/village.js',
   './js/nyvillage.js',
+  './js/winter.js',
   './js/newyear.js',
   './js/marsbot.js',
   './js/bunker.js',
   './js/marsboss.js',
   './js/marsworld.js',
   './js/crouch.js',
+  './js/comfort.js',
   './js/band.js',
   './js/camview.js',
   './js/tpmenu.js',
