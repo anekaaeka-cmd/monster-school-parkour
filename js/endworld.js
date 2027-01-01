@@ -223,6 +223,7 @@ export function createEndWorld(M, Coop, ctx) {
     return g;
   }
 
+  let dragonGlow = null;
   function makeDragon() {
     const g = new THREE.Group();
     const black = 0x2a2038, dark = 0x3a2c4c, purple = 0xd060ff;
@@ -248,10 +249,119 @@ export function createEndWorld(M, Coop, ctx) {
       g.add(w); wings.push(w);
     }
     for (const [x, z] of [[-1.2, 1.8], [1.2, 1.8], [-1.2, -1.8], [1.2, -1.8]]) cube(g, x, -1.6, z, 0.7, 1.2, 0.7, dark);
+    // Visibility in the dark End: keep the dark body, with a purple glow along the block edges.
+    // All boxes share a few materials and need no extra outline meshes.
+    if (!dragonGlow) {
+      const eye = new THREE.MeshLambertMaterial({ color: 0xff5cf5, emissive: 0xff35e8, emissiveIntensity: 1.6 });
+      const c = document.createElement('canvas');
+      c.width = c.height = 32;
+      const x = c.getContext('2d');
+      const grad = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = grad; x.fillRect(0, 0, 32, 32);
+      dragonGlow = { materials: new Map(), eye, texture: new THREE.CanvasTexture(c) };
+    }
+    const bodyParts = [];
+    g.traverse((o) => { if (o.isMesh) bodyParts.push(o); });
+    for (const o of bodyParts) {
+      const base = o.material;
+      if (base.color.getHex() === purple) { o.material = dragonGlow.eye; continue; }
+      if (!dragonGlow.materials.has(base)) {
+        const m = base.clone();
+        const isWing = base.color.getHex() === 0x5a3a78 || base.color.getHex() === 0x4a2e66;
+        m.emissive.setHex(isWing ? 0x2c1248 : 0x180b2b);
+        m.onBeforeCompile = (shader) => {
+          shader.vertexShader = 'varying vec3 vDragonLocal;\n' + shader.vertexShader.replace(
+            '#include <begin_vertex>', '#include <begin_vertex>\n vDragonLocal = position;');
+          shader.fragmentShader = 'varying vec3 vDragonLocal;\n' + shader.fragmentShader.replace(
+            '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' +
+            ' vec3 dgE = 0.5 - abs(vDragonLocal);\n' +
+            ' float dgMid = max(min(dgE.x, dgE.y), min(max(dgE.x, dgE.y), dgE.z));\n' +
+            ' float dgEdge = 1.0 - smoothstep(0.025, 0.115, dgMid);\n' +
+            ' totalEmissiveRadiance += vec3(0.30, 0.075, 0.62) * dgEdge * ' + (isWing ? '1.25' : '0.85') + ';\n');
+        };
+        m.customProgramCacheKey = () => isWing ? 'dragon-glow-wing' : 'dragon-glow-body';
+        dragonGlow.materials.set(base, m);
+      }
+      o.material = dragonGlow.materials.get(base);
+    }
+    // Turn the face outward: originally the snout and eyes were hidden inside the neck.
+    // Side eyes remain visible when the dragon is seen from the side.
+    for (const side of [-1, 1]) {
+      const sideEye = new THREE.Mesh(box, dragonGlow.eye);
+      sideEye.scale.set(0.08, 0.38, 0.7);
+      sideEye.position.set(side * 1.12, 0.32, 0.8);
+      head.add(sideEye);
+    }
+    head.rotation.y = Math.PI;
+    const eyeLight = new THREE.PointLight(0xe060ff, 22, 22, 1.5);
+    eyeLight.position.set(0, 0.4, 2.4);
+    head.add(eyeLight);
     g.scale.setScalar(1.25);
     g.userData.wings = wings;
     g.userData.head = head;
     return g;
+  }
+
+  // A small fixed pool of soft particles left behind by the wing tips (one draw call).
+  function buildDragonTrail(group, d) {
+    const n = 28;
+    const geo = new THREE.BufferGeometry();
+    const pos = new Float32Array(n * 3);
+    const col = new Float32Array(n * 3);
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const material = new THREE.PointsMaterial({
+      size: 1.35, map: dragonGlow.texture, vertexColors: true,
+      transparent: true, opacity: 0.85, depthWrite: false,
+      blending: THREE.AdditiveBlending, fog: false
+    });
+    const points = new THREE.Points(geo, material);
+    points.name = 'dragonWingTrail';
+    points.frustumCulled = false;
+    group.add(points);
+    d.mesh.userData.trail = {
+      points, life: new Float32Array(n), next: 0, timer: 0,
+      tmp: new THREE.Vector3(), light: null
+    };
+    d.mesh.traverse((o) => { if (o.isPointLight) d.mesh.userData.trail.light = o; });
+  }
+
+  function updateDragonTrail(dt) {
+    const d = S.dragon;
+    const tr = d && d.mesh.userData.trail;
+    if (!tr) return;
+    if (d.dead) { tr.points.visible = false; tr.light.intensity = 0; return; }
+    const geo = tr.points.geometry;
+    const pos = geo.attributes.position.array;
+    const col = geo.attributes.color.array;
+    for (let i = 0; i < tr.life.length; i++) {
+      tr.life[i] = Math.max(0, tr.life[i] - dt);
+      const f = tr.life[i] / 1.6;
+      pos[i * 3 + 1] += dt * 0.35 * (f > 0 ? 1 : 0);
+      col[i * 3] = 0.65 * f;
+      col[i * 3 + 1] = 0.28 * f;
+      col[i * 3 + 2] = 1.0 * f;
+    }
+    tr.timer -= dt;
+    if (tr.timer <= 0) {
+      tr.timer = 0.12;
+      S.group.updateMatrixWorld(true);
+      d.mesh.updateMatrixWorld(true);
+      for (let j = 0; j < 2; j++) {
+        const i = tr.next;
+        tr.next = (tr.next + 1) % tr.life.length;
+        tr.tmp.set((j === 0 ? -1 : 1) * (8.5 - Math.random() * 2), 0, 1.5);
+        d.mesh.userData.wings[j].localToWorld(tr.tmp);
+        S.group.worldToLocal(tr.tmp);
+        pos[i * 3] = tr.tmp.x; pos[i * 3 + 1] = tr.tmp.y; pos[i * 3 + 2] = tr.tmp.z;
+        tr.life[i] = 1.6;
+      }
+    }
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.color.needsUpdate = true;
   }
 
   function makeEnderman() {
@@ -302,6 +412,8 @@ export function createEndWorld(M, Coop, ctx) {
     S.fountain = buildFountain(group, false);
     S.dragon = { mesh: makeDragon(), hp: DRAGON_MAX_HP, max: DRAGON_MAX_HP, mode: 'circle', a: 0, t: 0, perchT: 0, shootT: 3, target: null, flash: 0, dead: false, x: 0, y: 20, z: -30 };
     group.add(S.dragon.mesh);
+    buildDragonTrail(group, S.dragon);
+    S.dragon.mesh.position.set(S.dragon.x, S.dragon.y, S.dragon.z);
     S.endermen = [];
     for (let i = 0; i < 6; i++) {
       const m = makeEnderman();
@@ -329,6 +441,12 @@ export function createEndWorld(M, Coop, ctx) {
     hud.style.display = 'none';
     atk.style.display = 'none';
     banner.style.display = 'none';
+    const trail = S.dragon && S.dragon.mesh.userData.trail;
+    if (trail) {
+      if (trail.points.parent) trail.points.parent.remove(trail.points);
+      trail.points.geometry.dispose();
+      trail.points.material.dispose();
+    }
     S.group = null; S.dragon = null; S.crystals = []; S.endermen = []; S.clouds = []; S.shots = [];
   }
 
@@ -527,6 +645,7 @@ export function createEndWorld(M, Coop, ctx) {
       if (d.t > 8) { d.mode = 'circle'; d.t = 0; d.a = Math.atan2(d.z, d.x); }
     }
     mesh.position.set(d.x, d.y, d.z);
+    updateDragonTrail(dt);
     // fireballs
     d.shootT -= dt;
     if (d.shootT <= 0 && d.mode !== 'perch') {
@@ -676,6 +795,7 @@ export function createEndWorld(M, Coop, ctx) {
     S.beam = beam; S.beamT = 3;
     for (let i = 0; i < 6; i++) burst(d.x + (Math.random() - 0.5) * 6, d.y + Math.random() * 4, d.z + (Math.random() - 0.5) * 6, 0xd070ff, 30);
     d.mesh.visible = false;
+    updateDragonTrail(0);
     sfx('boom');
     showBanner('🏆 ENDER DRAGON DEFEATED!<br><small>+100 coins 🪙</small>', 5);
     try { if (M.addLocalCoins) M.addLocalCoins(100); if (M.updateHud) M.updateHud(); } catch (e) {}

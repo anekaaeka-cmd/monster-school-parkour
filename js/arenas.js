@@ -1018,22 +1018,20 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     // Backstop wall
     addBox(g, 0, 0, -25, 23, 6.2, 1.2, brickMat, true);
 
-    // Classic Red-White-Red-White Bullseye Target!
-    ctx.targetCenter.set(0, 2.9, -22.2);
-    ctx.targetRadius = 2.4;
-    // Wooden stand
-    addBox(g, 0, 0, -22.6, 0.6, 2.8, 0.6, wood);
-    addBox(g, -1.5, 0, -22.6, 0.4, 2.4, 0.4, wood);
-    addBox(g,  1.5, 0, -22.6, 0.4, 2.4, 0.4, wood);
-    const tMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(ctx.targetRadius, ctx.targetRadius, 0.35, 32),
-      [mat(0x8e5c2e), new THREE.MeshBasicMaterial({ map: makeTargetTex() }), mat(0x8e5c2e)]
-    );
-    tMesh.rotation.x = Math.PI / 2;
-    tMesh.position.copy(ctx.targetCenter);
-    g.add(tMesh);
+    // v55: four targets at different distances and heights, one slowly moving
+    ctx.targetCenter.set(0, 3.0, -22.6);
+    ctx.targetRadius = 2.0;
+    ARCH.targets = [];
+    ARCH.targets.push(archMakeTarget(g, -6.2, 2.3, -11.5, 1.25, false));  // near, left, low
+    const mv = archMakeTarget(g, 5.8, 2.6, -15.5, 1.3, true); mv.amp = 1.6; mv.spd = 0.55; ARCH.targets.push(mv); // moving, slowly
+    ARCH.targets.push(archMakeTarget(g, -4.6, 4.3, -19.0, 1.45, false));  // far-ish, left, high
+    ARCH.targets.push(archMakeTarget(g, 0.4, 3.0, -22.6, 2.0, false));    // far, middle
+    {
+      const bs = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ map: makeSignTex('MOVING +3', '#1d5fbf', '#ffe45c') }));
+      bs.scale.set(2.6, 0.6, 0.1); bs.position.set(5.8, 5.3, -22.6); g.add(bs);
+    }
 
-    const sign = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ map: makeSignTex('BULLSEYE +50!', '#a81c1c', '#ffe45c') }));
+    const sign = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ map: makeSignTex('BULLSEYE = 10!', '#a81c1c', '#ffe45c') }));
     sign.scale.set(6.4, 1.1, 0.14);
     sign.position.set(0, 6.2, -24.2);
     g.add(sign);
@@ -1138,6 +1136,7 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     ctx.heldFood = null;
     ctx.droppedFoods = [];
     ctx.arrows = [];
+    if (typeof archLeave === 'function') archLeave();
     ctx.villager = null;
     ctx.rocketParts = null;
     ctx.cafeNpcs = [];
@@ -1273,55 +1272,732 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     updateArenaHud();
   }
 
+
   /* ================================================================== */
-  /* ARCHERY RANGE: BOW SHOOTING & RING SCORING                         */
+  /* ARCHERY RANGE v55: first-person bow, hold-to-draw, real aiming      */
   /* ================================================================== */
-  function shootArcheryArrow() {
-    if (ctx.bowCooldown > 0 || !ctx.arenaGroup) return;
-    ctx.bowCooldown = 0.85;
-    const start = new THREE.Vector3(G.x, G.y + 1.45, G.z - 0.5);
-    const dz = Math.max(2, start.z - ctx.targetCenter.z);
-    const fx = Math.sin(G.facing);
-    const fz = Math.cos(G.facing);
-    const aimX = fz < -0.15 ? start.x + (fx / Math.abs(fz)) * dz : start.x + fx * dz;
-    const aimY = ctx.targetCenter.y + 0.08;
-    const aimPt = new THREE.Vector3(aimX, aimY, ctx.targetCenter.z);
-    const dir = aimPt.clone().sub(start).normalize();
-    const speed = 44;
+  const ARCH = {
+    on: false, saved: null, vm: null, vmArrow: null, vmString: null, vmPull: null,
+    drawing: false, drawT: 0, drawPid: null, keyDraw: false, cd: 0,
+    score: 0, shots: 0, hits: 0, time: 60, over: false, best: 0,
+    targets: [], remoteBows: new Map(), hudT: 0, lastPop: '', ui: null, round: 1
+  };
+  const ARCH_ROUND = 60;
+  const ARCH_GRAV = 3.0; // light gravity so arrows land near the tapped spot
+  try { ARCH.best = +(localStorage.getItem('msp-archery-best') || 0) || 0; } catch (e) {}
+
+  // UI
+  const archUi = document.createElement('div');
+  archUi.id = 'archeryUi';
+  archUi.className = 'hidden';
+  archUi.innerHTML = '<div id="archHud"><div class="ah-score">🎯 <b id="archScore">0</b></div><div class="ah-time">⏱️ <b id="archTime">60</b></div><div class="ah-best">🏆 <b id="archBest">0</b></div></div>' +
+    '<div id="archPower"><div id="archPowerFill"></div></div>' +
+    '<button id="archShoot" type="button">🏹<span>SHOOT</span><small>hold = power</small></button>' +
+    '<div id="archHint">Tap a spot to shoot there 🎯 · hold 🏹 SHOOT to draw stronger, release to fire at the crosshair</div>' +
+    '<div id="archScores" class="hidden"></div>' +
+    '<div id="archOver" class="hidden"><h2>⏱️ TIME\'S UP!</h2><p id="archOverTxt"></p><button id="archAgain" type="button">🏹 PLAY AGAIN</button></div>';
+  document.body.appendChild(archUi);
+  {
+    const st = document.createElement('style');
+    st.id = 'msp-archery-style';
+    st.textContent = [
+      '#archTapMark{position:fixed;z-index:28;width:46px;height:46px;margin:-23px 0 0 -23px;border:3px solid #ffe066;border-radius:50%;pointer-events:none;box-shadow:0 0 0 2px rgba(0,0,0,.5), inset 0 0 0 2px rgba(0,0,0,.4);animation:archMark .7s ease-out forwards}\n#archTapMark::after{content:\'\';position:absolute;left:18px;top:18px;width:6px;height:6px;border-radius:50%;background:#ffe066}\n@keyframes archMark{0%{transform:scale(1.6);opacity:1}100%{transform:scale(.8);opacity:0}}\n#archeryUi{position:fixed;inset:0;z-index:26;pointer-events:none;font-family:inherit}',
+      '#archeryUi.hidden{display:none}',
+      '#archeryCrosshair{left:50%;top:50%;width:44px;height:44px;z-index:27}',
+      '#archeryCrosshair::before{left:21px;top:0;width:2px;height:14px;box-shadow:0 30px 0 rgba(255,255,255,.9),0 0 3px #000,0 30px 3px #000}',
+      '#archeryCrosshair::after{left:0;top:21px;width:14px;height:2px;box-shadow:30px 0 0 rgba(255,255,255,.9),0 0 3px #000,30px 0 3px #000}',
+      '#archeryCrosshair .ch-ring{position:absolute;left:9px;top:9px;width:26px;height:26px;border:2px solid rgba(255,255,255,.85);border-radius:50%;box-shadow:0 0 3px #000,inset 0 0 3px #000}',
+      '#archeryCrosshair .ch-dot{position:absolute;left:19px;top:19px;width:6px;height:6px;border-radius:50%;background:#ff3b3b;box-shadow:0 0 3px #000}',
+      '#archeryCrosshair.drawing .ch-ring{border-color:#ffe066;transform:scale(.82)}',
+      '#archeryCrosshair.full .ch-dot{background:#5eff7a}',
+      '#archHud{position:absolute;left:50%;top:52px;transform:translateX(-50%);display:flex;gap:10px;padding:5px 12px;border-radius:12px;background:rgba(12,18,30,.84);border:2px solid #ffd35a;color:#fff;font-weight:900;font-size:15px;white-space:nowrap}',
+      '#archHud .ah-time b{color:#ffe066}',
+      '#archShoot{position:absolute;pointer-events:auto;right:calc(env(safe-area-inset-right) + 22px);bottom:150px;width:104px;height:104px;border-radius:50%;border:4px solid #fff;background:radial-gradient(circle at 35% 30%,#ffd95e,#e08a0a);color:#2a1500;font-weight:900;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 6px 0 #7a4a00,0 8px 20px rgba(0,0,0,.45);touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;font-size:34px;line-height:1;padding:0}',
+      '#archShoot span{font-size:16px;margin-top:2px}',
+      '#archShoot small{font-size:9px;opacity:.8}',
+      '#archShoot.drawing{transform:scale(.94);background:radial-gradient(circle at 35% 30%,#fff1a8,#ff9d1a)}',
+      '#archPower{position:absolute;right:calc(env(safe-area-inset-right) + 136px);bottom:150px;width:16px;height:104px;border-radius:9px;border:2px solid #fff;background:rgba(0,0,0,.45);overflow:hidden;display:flex;align-items:flex-end}',
+      '#archPowerFill{width:100%;height:0%;background:linear-gradient(0deg,#5eff7a,#ffe066,#ff4d4d)}',
+      '#archHint{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);padding:4px 10px;border-radius:9px;background:rgba(12,18,30,.7);color:#fff;font-weight:800;font-size:12px;white-space:nowrap;transition:opacity .6s}',
+      '#archScores{position:absolute;left:calc(env(safe-area-inset-left) + 10px);top:96px;padding:6px 10px;border-radius:10px;background:rgba(12,18,30,.78);color:#fff;font-weight:800;font-size:12px;line-height:1.45}',
+      '#archScores.hidden,#archOver.hidden{display:none}',
+      '#archOver{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);pointer-events:auto;padding:16px 26px;border-radius:18px;background:rgba(14,18,32,.95);border:3px solid #ffd43b;color:#fff;text-align:center;box-shadow:0 16px 40px rgba(0,0,0,.6)}',
+      '#archOver h2{margin:0 0 6px;font-size:24px;color:#ffe066}',
+      '#archOver p{margin:0 0 12px;font-size:15px;white-space:pre-line}',
+      '#archOver button{padding:10px 20px;border-radius:12px;border:none;background:#38d960;color:#05200b;font-weight:900;font-size:15px;cursor:pointer}',
+      '.arch-pop{position:fixed;z-index:33;pointer-events:none;font-weight:900;font-size:30px;color:#fff200;text-shadow:2px 2px 0 #000,-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000;animation:archPop .9s ease-out forwards;transform:translate(-50%,-50%)}',
+      '@keyframes archPop{0%{opacity:1;transform:translate(-50%,-50%) scale(.5)}30%{transform:translate(-50%,-80%) scale(1.25)}100%{opacity:0;transform:translate(-50%,-170%) scale(1)}}',
+      '@media (max-height:460px){#archShoot{width:84px;height:84px;bottom:128px;right:calc(env(safe-area-inset-right) + 16px);font-size:28px}#archShoot span{font-size:13px}#archPower{bottom:128px;height:84px;right:calc(env(safe-area-inset-right) + 108px)}#archHud{top:46px;font-size:13px;padding:3px 9px}#archHint{font-size:10px;bottom:4px}#archScores{top:84px}}',
+      '@media (orientation:portrait) and (max-width:600px){#archShoot{bottom:190px}#archPower{bottom:190px}#archHint{white-space:normal;width:80%;text-align:center}}'
+    ].join('\n');
+    document.head.appendChild(st);
+  }
+  crosshairEl.innerHTML = '<div class="ch-ring"></div><div class="ch-dot"></div>';
+  const archShootBtn = archUi.querySelector('#archShoot');
+  const archPowerFill = archUi.querySelector('#archPowerFill');
+  archUi.querySelector('#archAgain').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); archNewRound(); });
+
+  function archPower() { return Math.min(1, ARCH.drawT / 0.9); }
+  function archStartDraw(pid) {
+    if (!ARCH.on || ARCH.over || ARCH.cd > 0 || ARCH.drawing) return;
+    ARCH.drawing = true; ARCH.drawT = 0; ARCH.drawPid = pid;
+    crosshairEl.classList.add('drawing');
+    archShootBtn.classList.add('drawing');
+    try { M.AudioSys && M.AudioSys.sfx('click'); } catch (e) {}
+  }
+  function archRelease(pid) {
+    if (!ARCH.drawing) return;
+    if (pid !== undefined && ARCH.drawPid !== null && pid !== ARCH.drawPid) return;
+    const p = archPower();
+    ARCH.drawing = false; ARCH.drawPid = null;
+    crosshairEl.classList.remove('drawing', 'full');
+    archShootBtn.classList.remove('drawing');
+    archPowerFill.style.height = '0%';
+    shootArcheryArrow(p);
+  }
+  archShootBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    try { archShootBtn.setPointerCapture(e.pointerId); } catch (_) {}
+    archStartDraw(e.pointerId);
+  });
+  const archBtnUp = (e) => { e.preventDefault(); e.stopPropagation(); archRelease(e.pointerId); };
+  archShootBtn.addEventListener('pointerup', archBtnUp);
+  archShootBtn.addEventListener('pointercancel', (e) => { if (ARCH.drawing && e.pointerId === ARCH.drawPid) { ARCH.drawing = false; ARCH.drawPid = null; archShootBtn.classList.remove('drawing'); crosshairEl.classList.remove('drawing', 'full'); } });
+  archShootBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  // Keyboard: hold the bottle-flip key (F) to draw, release to fire. Capture phase so the
+  // bottle-flip minigame does not open on top of the archery range.
+  window.addEventListener('keydown', (e) => {
+    if (!ARCH.on || G.state !== 'playing') return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    const kb = (M.keybinds && M.keybinds.bottle) || 'KeyF';
+    if (e.code === kb || e.code === 'KeyF') {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!e.repeat) { ARCH.keyDraw = true; archStartDraw('key'); }
+    }
+  }, true);
+  window.addEventListener('keyup', (e) => {
+    if (!ARCH.on) return;
+    const kb = (M.keybinds && M.keybinds.bottle) || 'KeyF';
+    if ((e.code === kb || e.code === 'KeyF') && ARCH.keyDraw) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      ARCH.keyDraw = false; archRelease('key');
+    }
+  }, true);
+
+  // Touch aiming only on the right half (left half belongs to the joystick). Uses pointer ids:
+  // a left-half touch that is not the joystick is swallowed before the camera-drag sees it.
+  const archCanvas = M.renderer.domElement;
+  archCanvas.addEventListener('pointerdown', (e) => {
+    if (!ARCH.on || e.pointerType !== 'touch') return;
+    // (v55 tap-to-aim: left-half taps are allowed too; the joystick is its own element)
+  }, true);
+
+  function archAimDir(out) {
+    // Aim = where the first-person view looks. Computed from yaw/pitch (not the camera matrix,
+    // which can still be the 3rd-person camera for a frame while the view is switching).
+    const C = window.__mspCam;
+    const pitch = C && C.state ? (C.state.fpPitch || 0) : 0;
+    const yaw = G.camYaw || 0;
+    const cp = Math.cos(pitch);
+    out.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp).normalize();
+    return out;
+  }
+  const _archDir = new THREE.Vector3();
+
+  function makeArchBowMesh() {
+    const bow = new THREE.Group();
+    const wood = new THREE.MeshLambertMaterial({ color: 0x8a5a2b });
+    const woodDark = new THREE.MeshLambertMaterial({ color: 0x6b4320 });
+    const grip = new THREE.Mesh(BOX, woodDark); grip.scale.set(0.05, 0.16, 0.06); bow.add(grip);
+    for (const s of [-1, 1]) {
+      const limb = new THREE.Mesh(BOX, wood); limb.scale.set(0.045, 0.28, 0.05);
+      limb.position.set(0, s * 0.2, -0.05); limb.rotation.x = -s * 0.38; bow.add(limb);
+      const tip = new THREE.Mesh(BOX, woodDark); tip.scale.set(0.04, 0.13, 0.045);
+      tip.position.set(0, s * 0.36, -0.13); tip.rotation.x = -s * 0.73; bow.add(tip);
+    }
+    const mk = (y0) => { const m = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: 0xeeeeee })); bow.add(m); return m; };
+    const s1 = mk(), s2 = mk();
+    bow.userData.strings = [s1, s2];
+    archSetString(bow, 0);
+    return bow;
+  }
+  // string: two segments from the tips to the nock, pulled back by k (0..1)
+  function archSetString(bow, k) {
+    const [s1, s2] = bow.userData.strings;
+    const tipY = 0.42, tipZ = -0.16, nockZ = -0.02 + k * 0.26;
+    for (const [m, s] of [[s1, 1], [s2, -1]]) {
+      const dy = tipY, dz = nockZ - tipZ;
+      const len = Math.hypot(dy, dz);
+      m.scale.set(0.012, len, 0.012);
+      m.position.set(0, s * tipY / 2, (tipZ + nockZ) / 2);
+      m.rotation.x = -s * Math.atan2(dz, dy);
+    }
+  }
+  function makeArchArrowMesh(len = 0.9) {
     const arrow = new THREE.Group();
-    const shaft = new THREE.Mesh(BOX, mat(0xd8c08a)); shaft.scale.set(0.08, 0.08, 0.9); arrow.add(shaft);
-    const tip = new THREE.Mesh(BOX, mat(0xffe066)); tip.scale.set(0.14, 0.14, 0.18); tip.position.z = 0.45; arrow.add(tip);
+    const shaft = new THREE.Mesh(BOX, mat(0xc8a46a)); shaft.scale.set(0.035, 0.035, len); arrow.add(shaft);
+    const tip = new THREE.Mesh(BOX, mat(0xb8bcc4)); tip.scale.set(0.075, 0.075, 0.09); tip.position.z = -len / 2 - 0.03; arrow.add(tip);
+    const f1 = new THREE.Mesh(BOX, mat(0xf2f2f2)); f1.scale.set(0.012, 0.1, 0.13); f1.position.z = len / 2 - 0.07; arrow.add(f1);
+    const f2 = new THREE.Mesh(BOX, mat(0xe23b3b)); f2.scale.set(0.1, 0.012, 0.13); f2.position.z = len / 2 - 0.07; arrow.add(f2);
+    return arrow;
+  }
+
+  function archBuildViewModel() {
+    if (ARCH.vm) return;
+    if (!camera.parent) scene.add(camera);
+    const vm = new THREE.Group();
+    vm.name = 'archeryViewModel';
+    const p = M.playerMesh && M.playerMesh();
+    const nm = (p && p.userData && p.userData.name) || '';
+    const skinCol = nm === 'Skeleton' || nm === 'Wither Skeleton' ? 0xd8d8d8 : nm === 'Zombie' ? 0x4f8a3c : nm === 'Creeper' ? 0x4fbf3a : nm === 'Enderman' ? 0x1a1a1a : nm === 'Slime' ? 0x6ccf5a : nm === 'Ghast' ? 0xf0f0f0 : nm === 'Zombie Pigman' ? 0xe39aa0 : 0xb8845c;
+    const sleeve = nm === 'Skeleton' || nm === 'Wither Skeleton' ? 0xd8d8d8 : 0x3a8fd6;
+    const armMat = new THREE.MeshLambertMaterial({ color: skinCol });
+    const sleeveMat = new THREE.MeshLambertMaterial({ color: sleeve });
+    // right arm (lower right) holding the bow
+    const rArm = new THREE.Group();
+    const rFore = new THREE.Mesh(BOX, sleeveMat); rFore.scale.set(0.2, 0.62, 0.2); rFore.position.set(0.05, -0.36, 0.04); rFore.rotation.z = -0.12; rArm.add(rFore);
+    const rHand = new THREE.Mesh(BOX, armMat); rHand.scale.set(0.18, 0.18, 0.18); rHand.position.set(0, 0, 0); rArm.add(rHand);
+    rArm.position.set(0.5, -0.5, -1.75);
+    rArm.rotation.set(0, 0, 0);
+    vm.add(rArm);
+    const bow = makeArchBowMesh();
+    bow.position.set(0.5, -0.42, -1.75);
+    bow.rotation.y = 0.5;
+    bow.scale.setScalar(1.35);
+    vm.add(bow);
+    // left arm pulling the string
+    const lArm = new THREE.Group();
+    const lFore = new THREE.Mesh(BOX, sleeveMat); lFore.scale.set(0.17, 0.17, 0.42); lFore.position.set(-0.05, -0.1, 0.24); lArm.add(lFore);
+    const lHand = new THREE.Mesh(BOX, armMat); lHand.scale.set(0.16, 0.16, 0.16); lHand.position.set(0, 0, -0.06); lArm.add(lHand);
+    vm.add(lArm);
+    const arrow = makeArchArrowMesh(0.8);
+    vm.add(arrow);
+    camera.add(vm);
+    ARCH.vm = vm; ARCH.vmArrow = arrow; ARCH.vmBow = bow; ARCH.vmPull = lArm;
+    archPoseViewModel(0, false);
+  }
+  function archPoseViewModel(k, drawing) {
+    if (!ARCH.vm) return;
+    archSetString(ARCH.vmBow, drawing ? k : 0);
+    const a = ARCH.vmArrow;
+    a.visible = drawing;
+    // arrow lies along -z (tip forward), nock follows the string
+    a.position.set(0.5, -0.42, -1.75 - 0.3 + (drawing ? k * 0.3 : 0));
+    const l = ARCH.vmPull;
+    l.visible = drawing;
+    l.position.set(0.5, -0.44, -1.42 + k * 0.3);
+    l.rotation.set(0.1, 0.05, 0);
+    // slight sway
+    const t = performance.now() / 1000;
+    ARCH.vm.position.set(Math.sin(t * 1.3) * 0.004, Math.sin(t * 2.1) * 0.004 - (drawing ? 0.0 : 0.03), 0);
+  }
+  function archRemoveViewModel() {
+    if (ARCH.vm && ARCH.vm.parent) ARCH.vm.parent.remove(ARCH.vm);
+    ARCH.vm = null;
+  }
+
+  // Give non-Skeleton characters a bow while they are on the range (Skeleton keeps its own).
+  function archGiveBow(mesh, key, store) {
+    if (!mesh || !mesh.userData) return;
+    const parts = mesh.userData.parts;
+    if (!parts) return;
+    if (mesh.userData.name === 'Skeleton') return;
+    if (parts.extra && parts.extra.bow) { if (parts.extra.bow.userData.archAdded) return; if (mesh.userData.name === 'Herobrine') { parts.extra.bow.visible = true; parts.extra.bow.userData.archShown = true; } return; }
+    const bow = makeArchBowMesh();
+    bow.userData.archAdded = true;
+    const arm = parts.arms && parts.arms[1];
+    if (arm) { bow.position.set(0, -0.62, -0.08); bow.rotation.x = -Math.PI / 2; arm.add(bow); }
+    else { bow.position.set(0.9, 0.9, -0.9); bow.rotation.x = -Math.PI / 2; mesh.add(bow); }
+    if (parts.extra) parts.extra.bow = bow;
+    store.set(key, { mesh, bow });
+  }
+  function archTakeBow(store) {
+    store.forEach(({ mesh, bow }) => {
+      if (bow.parent) bow.parent.remove(bow);
+      const parts = mesh.userData && mesh.userData.parts;
+      if (parts && parts.extra && parts.extra.bow === bow) delete parts.extra.bow;
+    });
+    store.clear();
+    const p = M.playerMesh && M.playerMesh();
+    const b = p && p.userData.parts && p.userData.parts.extra && p.userData.parts.extra.bow;
+    if (b && b.userData.archShown) { b.visible = false; delete b.userData.archShown; }
+  }
+
+  function archTargetTex() {
+    if (ARCH.tex) return ARCH.tex;
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#f8f4ea'; c.fillRect(0, 0, 512, 512);
+    const rings = [[246, '#d8201f'], [196, '#f8f4ea'], [146, '#d8201f'], [98, '#f8f4ea'], [52, '#ffd21f']];
+    for (const [rr, col] of rings) { c.beginPath(); c.arc(256, 256, rr, 0, Math.PI * 2); c.fillStyle = col; c.fill(); }
+    c.strokeStyle = '#5a2d0c'; c.lineWidth = 10; c.beginPath(); c.arc(256, 256, 248, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = 'rgba(0,0,0,.25)'; c.lineWidth = 3;
+    for (const rr of [196, 146, 98, 52]) { c.beginPath(); c.arc(256, 256, rr, 0, Math.PI * 2); c.stroke(); }
+    c.fillStyle = '#d8201f'; c.beginPath(); c.arc(256, 256, 16, 0, Math.PI * 2); c.fill();
+    const t = new THREE.CanvasTexture(cv);
+    ARCH.tex = t;
+    return t;
+  }
+  function archMakeTarget(g, x, y, z, r, moving) {
+    const grp = new THREE.Group();
+    const wood = mat(0x9a6432);
+    const woodDark = mat(0x6e4520);
+    const disk = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.28, 40), [woodDark, new THREE.MeshBasicMaterial({ map: archTargetTex() }), woodDark]);
+    disk.rotation.x = Math.PI / 2;
+    grp.add(disk);
+    // straw-bale look rim
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.99, r * 0.06, 8, 40), mat(0xd8b25a));
+    rim.position.z = 0.02; grp.add(rim);
+    // wooden A-frame stand
+    const legTop = -r * 0.55;
+    const legH = Math.max(0.5, y + legTop);
+    for (const sx of [-1, 1]) {
+      const leg = new THREE.Mesh(BOX, wood);
+      leg.scale.set(0.18, legH / Math.cos(0.18), 0.18);
+      leg.position.set(sx * (r * 0.45 + legH * 0.12), legTop - legH / 2, -0.32);
+      leg.rotation.z = -sx * 0.18;
+      grp.add(leg);
+    }
+    const cross = new THREE.Mesh(BOX, woodDark);
+    cross.scale.set(r * 1.5, 0.14, 0.14);
+    cross.position.set(0, Math.max(0.25, (legTop) * 0.45 + 0.1), -0.32);
+    grp.add(cross);
+    const foot = new THREE.Mesh(BOX, woodDark);
+    foot.scale.set(r * 1.9, 0.12, 0.9);
+    foot.position.set(0, -y + 0.06, -0.32);
+    grp.add(foot);
+    if (moving) {
+      // rail under the moving target
+      const rail = new THREE.Mesh(BOX, mat(0x555a66));
+      rail.scale.set(2 * 1.6 + r * 2.2, 0.1, 0.25);
+      rail.position.set(0, -y + 0.05, -0.32);
+      g.add(rail); rail.position.x = x;
+    }
+    // hit flash ring
+    const flash = new THREE.Mesh(new THREE.RingGeometry(r * 0.9, r * 1.12, 40), new THREE.MeshBasicMaterial({ color: 0xfff27a, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+    flash.position.z = 0.2;
+    grp.add(flash);
+    grp.position.set(x, y, z);
+    g.add(grp);
+    return { grp, disk, flash, flashT: 0, x0: x, y, z, r, moving: !!moving, phase: Math.random() * 6, amp: 1.5, spd: 0.6, cx: x, cy: y };
+  }
+
+  function archEnter() {
+    if (ARCH.on) return;
+    ARCH.on = true;
+    const C = window.__mspCam;
+    let stored = null;
+    try { stored = localStorage.getItem('msp-cam-view-v1'); } catch (e) {}
+    ARCH.saved = { fp: C ? C.isFirstPerson() : false, stored };
+    if (C) C.setFirstPerson(true);
+    try { if (stored === null) localStorage.removeItem('msp-cam-view-v1'); else localStorage.setItem('msp-cam-view-v1', stored); } catch (e) {}
+    // look straight at the targets
+    G.camYaw = Math.PI; // camera looks toward -Z when yaw is 0? see below
+    G.camYaw = 0;
+    if (C && C.state) C.state.fpPitch = 0.02;
+    archBuildViewModel();
+    ARCH.localBows = ARCH.localBows || new Map();
+    archGiveBow(M.playerMesh && M.playerMesh(), 'me', ARCH.localBows);
+    archUi.classList.remove('hidden');
+    ARCH.hintT = 7;
+    archNewRound();
+  }
+  function archLeave() {
+    if (!ARCH.on) return;
+    ARCH.on = false;
+    ARCH.drawing = false; ARCH.keyDraw = false;
+    archRemoveViewModel();
+    if (ARCH.localBows) archTakeBow(ARCH.localBows);
+    archTakeBow(ARCH.remoteBows);
+    archUi.classList.add('hidden');
+    archUi.querySelector('#archOver').classList.add('hidden');
+    crosshairEl.classList.add('hidden');
+    const C = window.__mspCam;
+    if (ARCH.saved) {
+      if (C) C.setFirstPerson(!!ARCH.saved.fp);
+      try { if (ARCH.saved.stored === null) localStorage.removeItem('msp-cam-view-v1'); else localStorage.setItem('msp-cam-view-v1', ARCH.saved.stored); } catch (e) {}
+      ARCH.saved = null;
+    }
+  }
+  function archNewRound() {
+    ARCH.score = 0; ARCH.shots = 0; ARCH.hits = 0; ARCH.time = ARCH_ROUND; ARCH.over = false;
+    archUi.querySelector('#archOver').classList.add('hidden');
+    for (let i = ctx.arrows.length - 1; i >= 0; i--) { const a = ctx.arrows[i]; if (a.mesh && a.mesh.parent) a.mesh.parent.remove(a.mesh); if (a.trail && a.trail.parent) a.trail.parent.remove(a.trail); }
+    ctx.arrows = [];
+    archSendScore();
+    archUpdateHud(true);
+  }
+
+  function archUpdateHud(force) {
+    const s = archUi.querySelector('#archScore'), t = archUi.querySelector('#archTime'), b = archUi.querySelector('#archBest');
+    s.textContent = String(ARCH.score);
+    t.textContent = String(Math.ceil(Math.max(0, ARCH.time)));
+    b.textContent = String(ARCH.best);
+    // room scores
+    const box = archUi.querySelector('#archScores');
+    if (Coop && Coop.active && Coop.remotes && Coop.remotes.size) {
+      const rows = ['🏹 Scores'];
+      const me = 'You';
+      const list = [{ n: me, s: ARCH.score }];
+      Coop.remotes.forEach((r) => { if (r.archScore !== undefined && (!Coop.sameArena || Coop.sameArena(r))) list.push({ n: r.name || 'Friend', s: r.archScore }); });
+      list.sort((a, c) => c.s - a.s);
+      list.forEach(x => rows.push(x.n + ': ' + x.s));
+      box.innerHTML = rows.map(x => '<div></div>').join('');
+      [...box.children].forEach((d, i) => { d.textContent = rows[i]; });
+      box.classList.remove('hidden');
+    } else box.classList.add('hidden');
+  }
+  function archSendScore() {
+    if (Coop && Coop.active && Coop.send) Coop.send({ t: 'arrow', id: Coop.id, act: 'score', sc: ARCH.score, eid: Coop.newEid() });
+  }
+
+  function archPopup(text, color, worldPos) {
+    const el = document.createElement('div');
+    el.className = 'arch-pop';
+    el.textContent = text;
+    el.style.color = color || '#fff200';
+    let x = window.innerWidth / 2, y = window.innerHeight * 0.42;
+    if (worldPos) {
+      const v = worldPos.clone().project(camera);
+      if (v.z < 1) { x = (v.x * 0.5 + 0.5) * window.innerWidth; y = (-v.y * 0.5 + 0.5) * window.innerHeight; }
+    }
+    el.style.left = x + 'px'; el.style.top = y + 'px';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 950);
+  }
+
+  function archRingScore(dist, r) {
+    const k = dist / r;
+    if (k <= 0.2) return 10;
+    if (k <= 0.4) return 8;
+    if (k <= 0.6) return 6;
+    if (k <= 0.8) return 4;
+    if (k <= 1.04) return 2;
+    return 0;
+  }
+
+  function makeArchFlyingArrow(start, dir, speed, mine, owner) {
+    const arrow = makeArchArrowMesh(0.9);
     arrow.position.copy(start);
     arrow.lookAt(start.clone().add(dir));
+    arrow.rotateY(Math.PI); // lookAt points +z at target; our tip is -z
     ctx.arenaGroup.add(arrow);
-    ctx.arrows.push({ mesh: arrow, pos: start, vel: dir.clone().multiplyScalar(speed), stuck: false, life: 5.0, mine: true });
-    try { M.AudioSys && M.AudioSys.sfx('jump'); } catch (e) {}
+    const tGeo = new THREE.BufferGeometry();
+    const N = 14;
+    const arr = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { arr[i * 3] = start.x; arr[i * 3 + 1] = start.y; arr[i * 3 + 2] = start.z; }
+    tGeo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    const trail = new THREE.Line(tGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 }));
+    trail.frustumCulled = false;
+    ctx.arenaGroup.add(trail);
+    const a = { mesh: arrow, trail, tpts: [], pos: start.clone(), vel: dir.clone().multiplyScalar(speed), stuck: false, life: 7.0, mine, owner };
+    ctx.arrows.push(a);
+    return a;
+  }
+
+  // Eye position + orientation of the first-person view (independent of the camera matrix).
+  function archEye(out) {
+    const eh = camera.position.distanceTo(playerRoot.position) < 2.5 ? camera.position.y - G.y : 1.62;
+    out.set(G.x, G.y + (eh > 0.5 && eh < 3 ? eh : 1.62), G.z);
+    return out;
+  }
+  const _archEye = new THREE.Vector3();
+  function archBasis(fwd, right, up) {
+    archAimDir(fwd);
+    right.set(-fwd.z, 0, fwd.x); right.y = 0;
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    up.crossVectors(right, fwd).normalize();
+  }
+  // Screen point -> world point the player tapped (ray vs targets, walls, ground)
+  function archTapPoint(cx, cy, out) {
+    const fwd = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
+    archBasis(fwd, right, up);
+    const w = window.innerWidth, h = window.innerHeight;
+    const nx = (cx / w) * 2 - 1, ny = -((cy / h) * 2 - 1);
+    const th = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+    const dir = fwd.clone().addScaledVector(right, nx * th * (w / h)).addScaledVector(up, ny * th).normalize();
+    const o = archEye(_archEye).clone();
+    let bestT = Infinity, best = null, bestTarget = null;
+    const consider = (t, p, tgt) => { if (t > 0.3 && t < bestT) { bestT = t; best = p; bestTarget = tgt || null; } };
+    // target discs (plane z = tz, facing +z)
+    for (const tg of ARCH.targets) {
+      const tz = tg.grp.position.z + 0.16;
+      if (Math.abs(dir.z) < 1e-6) continue;
+      const t = (tz - o.z) / dir.z;
+      if (t <= 0) continue;
+      const p = o.clone().addScaledVector(dir, t);
+      const c = tg.grp.position;
+      if (Math.hypot(p.x - c.x, p.y - c.y) <= tg.r) consider(t, p, tg);
+    }
+    if (dir.z < -1e-6) { const t = (-24.4 - o.z) / dir.z; consider(t, o.clone().addScaledVector(dir, t)); }
+    if (Math.abs(dir.x) > 1e-6) for (const sx of [-10.5, 10.5]) { const t = (sx - o.x) / dir.x; if (t > 0) { const p = o.clone().addScaledVector(dir, t); if (p.z < 0 && p.z > -25 && p.y > 0 && p.y < 4.2) consider(t, p); } }
+    if (dir.y < -1e-6) { const t = (0.05 - o.y) / dir.y; if (t > 0) { const p = o.clone().addScaledVector(dir, t); if (p.z < 2 && p.z > -25) consider(t, p); } }
+    if (!best) { best = o.clone().addScaledVector(dir, 30); }
+    out.copy(best);
+    return { target: bestTarget, point: out };
+  }
+
+  // Low-arc ballistic launch direction from start to target with light gravity.
+  function archBallistic(start, target, speed) {
+    const dx = target.x - start.x, dz = target.z - start.z;
+    const d = Math.hypot(dx, dz);
+    const h = target.y - start.y;
+    const g = ARCH_GRAV;
+    const v2 = speed * speed;
+    const disc = v2 * v2 - g * (g * d * d + 2 * h * v2);
+    if (d < 0.3 || disc < 0) return target.clone().sub(start).normalize();
+    const tan = (v2 - Math.sqrt(disc)) / (g * d);
+    const cos = 1 / Math.sqrt(1 + tan * tan);
+    const sin = tan * cos;
+    return new THREE.Vector3((dx / d) * cos, sin, (dz / d) * cos);
+  }
+
+  function archShowMark(cx, cy) {
+    const m = document.createElement('div');
+    m.id = 'archTapMark';
+    m.style.left = cx + 'px'; m.style.top = cy + 'px';
+    document.body.appendChild(m);
+    setTimeout(() => m.remove(), 720);
+  }
+
+  // power: 0..1, aim: optional world point (tap). Without aim, shoot at the crosshair.
+  function shootArcheryArrow(power, aim) {
+    if (ctx.current !== 'archery' || !ctx.arenaGroup || ARCH.over) return;
+    if (power === undefined || typeof power !== 'number') power = 1; // legacy callers: full shot
+    if (ARCH.cd > 0) return;
+    ARCH.cd = 0.3;
+    power = Math.max(0.12, Math.min(1, power));
+    // tap shots are always strong enough to reach; weak power only from a quick SHOOT-button tap
+    const speed = aim ? (34 + 14 * power) : (17 + 33 * power);
+    let aimPt;
+    if (aim) aimPt = aim.clone();
+    else {
+      archAimDir(_archDir);
+      const o = archEye(_archEye);
+      aimPt = o.clone().addScaledVector(_archDir, 60);
+    }
+    let start;
+    if (ARCH.vm) {
+      ARCH.vm.updateMatrixWorld(true);
+      start = ARCH.vmBow.localToWorld(new THREE.Vector3(0, 0, -0.5));
+    } else start = new THREE.Vector3(G.x, G.y + 1.45, G.z);
+    // weak shots fly slower and drop more: aim solution uses the real speed, so full shots land on the spot
+    const dir = archBallistic(start, aimPt, speed);
+    makeArchFlyingArrow(start, dir, speed, true, (Coop && Coop.id) || 'local');
+    ARCH.shots++;
+    try { M.AudioSys && M.AudioSys.sfx('bow'); } catch (e) {}
     if (Coop && Coop.active && Coop.send) {
-      Coop.send({
-        t: 'arrow', id: Coop.id,
-        sx: start.x, sy: start.y, sz: start.z,
-        dx: dir.x, dy: dir.y, dz: dir.z, eid: Coop.newEid()
-      });
+      Coop.send({ t: 'arrow', id: Coop.id, sx: start.x, sy: start.y, sz: start.z, dx: dir.x, dy: dir.y, dz: dir.z, sp: speed, eid: Coop.newEid() });
     }
   }
 
-  function scoreArcheryHit(hitPos, mine) {
-    const dist = Math.hypot(hitPos.x - ctx.targetCenter.x, hitPos.y - ctx.targetCenter.y);
-    let pts = 0, label = '';
-    if (dist <= 0.45)      { pts = 50; label = '🎯 BULLSEYE! +50 🪙'; }
-    else if (dist <= 1.05) { pts = 25; label = '🔴 INNER RING! +25 🪙'; }
-    else if (dist <= 1.70) { pts = 10; label = '⚪ WHITE RING! +10 🪙'; }
-    else if (dist <= ctx.targetRadius + 0.15) { pts = 5; label = '🎯 TARGET HIT! +5 🪙'; }
+  // Tap / click on the view: shoot toward that spot. Tracked per pointer id so the joystick
+  // finger (a different pointer) keeps working at the same time. A drag still turns the view.
+  const archTaps = new Map();
+  function archTapDown(e) {
+    if (!ARCH.on || G.state !== 'playing') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerId === G.joyPointerId) return;
+    archTaps.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 });
+  }
+  function archTapMove(e) {
+    const p = archTaps.get(e.pointerId);
+    if (!p) return;
+    p.moved = Math.max(p.moved, Math.hypot(e.clientX - p.x, e.clientY - p.y));
+  }
+  function archTapUp(e) {
+    const p = archTaps.get(e.pointerId);
+    if (!p) return;
+    archTaps.delete(e.pointerId);
+    if (!ARCH.on || ARCH.over) return;
+    if (p.moved > 14 || performance.now() - p.t > 600) return; // was a look-drag
+    const aim = new THREE.Vector3();
+    archTapPoint(e.clientX, e.clientY, aim);
+    ARCH.lastTap = aim.clone();
+    archShowMark(e.clientX, e.clientY);
+    // if the SHOOT button is being held, the tap only sets the aim; otherwise fire now
+    if (ARCH.drawing) return;
+    shootArcheryArrow(1, aim);
+  }
+  archCanvas.addEventListener('pointerdown', archTapDown, false);
+  window.addEventListener('pointermove', archTapMove, true);
+  window.addEventListener('pointerup', archTapUp, true);
+  window.addEventListener('pointercancel', (e) => archTaps.delete(e.pointerId), true);
+
+  function scoreArcheryHit(hitPos, mine, target) {
+    const c = target.grp.position;
+    const dist = Math.hypot(hitPos.x - c.x, hitPos.y - c.y);
+    let pts = archRingScore(dist, target.r);
+    if (pts > 0 && target.moving) pts += 3;
     if (pts > 0) {
-      if (M.spawnBurst) M.spawnBurst(hitPos.x, hitPos.y, hitPos.z + 0.2, pts === 50 ? 0xffd426 : 0xff4444, pts === 50 ? 28 : 12, 6);
-      if (mine) {
-        awardLocalCoins(pts, label);
-        showPow(pts === 50 ? '🎯 BULLSEYE +50!' : `+${pts} 🪙`, pts === 50 ? '#d98c00' : '#c92a2a');
-        try { M.AudioSys && M.AudioSys.sfx('checkpoint'); } catch (e) {}
+      if (M.spawnBurst) M.spawnBurst(hitPos.x, hitPos.y, hitPos.z + 0.2, pts >= 10 ? 0xffd426 : 0xff4444, pts >= 10 ? 24 : 10, 5);
+      if (mine && !ARCH.over) {
+        ARCH.score += pts; ARCH.hits++;
+        if (ARCH.score > ARCH.best) { ARCH.best = ARCH.score; try { localStorage.setItem('msp-archery-best', String(ARCH.best)); } catch (e) {} }
+        awardLocalCoins(pts, '');
+        const label = (pts >= 10 && !target.moving) || pts >= 13 ? '🎯 ' + pts + '!' : '+' + pts;
+        archPopup(target.moving ? label + ' BONUS' : label, pts >= 10 ? '#ffe066' : '#ffffff', hitPos);
+        try { M.AudioSys && M.AudioSys.sfx(pts >= 10 ? 'checkpoint' : 'coin'); } catch (e) {}
+        archSendScore();
+        archUpdateHud(true);
+      } else if (!mine) {
+        archPopup('+' + pts, '#9ad0ff', hitPos);
+      }
+    } else if (mine) {
+      archPopup('MISS', '#dddddd', hitPos);
+    }
+    return pts;
+  }
+
+  function archStick(a, p, normalZ) {
+    a.stuck = true;
+    a.pos.copy(p);
+    a.mesh.position.copy(p);
+    a.life = Math.min(a.life, 6);
+    if (a.trail && a.trail.parent) { a.trail.parent.remove(a.trail); a.trail = null; }
+  }
+
+  function archStepArrow(a, dt) {
+    const prev = a.pos.clone();
+    a.vel.y -= ARCH_GRAV * dt;
+    a.pos.addScaledVector(a.vel, dt);
+    let hit = null;
+    // targets (discs facing +z)
+    for (const t of ARCH.targets) {
+      const tz = t.grp.position.z + 0.16;
+      if (prev.z > tz && a.pos.z <= tz) {
+        const k = (prev.z - tz) / Math.max(1e-6, prev.z - a.pos.z);
+        const hp = prev.clone().lerp(a.pos, k);
+        const c = t.grp.position;
+        if (Math.hypot(hp.x - c.x, hp.y - c.y) <= t.r + 0.06) { hit = { p: hp, t }; break; }
+      }
+    }
+    if (hit) {
+      a.mesh.position.copy(hit.p);
+      archStick(a, hit.p);
+      scoreArcheryHit(hit.p, a.mine, hit.t);
+      hit.t.flashT = 0.45;
+      hit.t.grp.userData.shake = 0.35;
+      return;
+    }
+    // back wall (front face z = -24.4), side walls (|x| = 10.5), ground
+    let wp = null;
+    const backZ = -24.4;
+    if (prev.z > backZ && a.pos.z <= backZ) {
+      const k = (prev.z - backZ) / Math.max(1e-6, prev.z - a.pos.z);
+      wp = prev.clone().lerp(a.pos, k);
+    } else if (Math.abs(a.pos.x) >= 10.5 && Math.abs(prev.x) < 10.5) {
+      const sx = Math.sign(a.pos.x) * 10.5;
+      const k = (sx - prev.x) / (a.pos.x - prev.x);
+      wp = prev.clone().lerp(a.pos, k);
+    } else if (a.pos.y <= 0.06 && prev.y > 0.06) {
+      const k = (prev.y - 0.06) / (prev.y - a.pos.y);
+      wp = prev.clone().lerp(a.pos, k);
+    } else if (a.pos.y <= 0.06) wp = a.pos.clone();
+    if (wp && wp.z > -26 && Math.abs(wp.x) < 18) {
+      const d = a.vel.clone().normalize();
+      a.mesh.lookAt(wp.clone().add(d)); a.mesh.rotateY(Math.PI);
+      archStick(a, wp);
+      if (a.mine && wp.y > 0.1) archPopup('MISS', '#dddddd', wp);
+      try { if (a.mine) M.AudioSys && M.AudioSys.sfx('bounce'); } catch (e) {}
+      return;
+    }
+    a.mesh.position.copy(a.pos);
+    const d = a.vel.clone().normalize();
+    a.mesh.lookAt(a.pos.clone().add(d)); a.mesh.rotateY(Math.PI);
+    if (a.trail) {
+      a.tpts.unshift(a.pos.clone());
+      if (a.tpts.length > 14) a.tpts.length = 14;
+      const at = a.trail.geometry.attributes.position;
+      for (let i = 0; i < 14; i++) { const q = a.tpts[Math.min(i, a.tpts.length - 1)]; at.setXYZ(i, q.x, q.y, q.z); }
+      at.needsUpdate = true;
+    }
+    if (a.pos.y < -3 || a.pos.z < -40) a.life = 0;
+  }
+
+  function archUpdate(dt) {
+    if (ctx.current !== 'archery') { if (ARCH.on) archLeave(); return; }
+    if (!ARCH.on) archEnter();
+    const C = window.__mspCam;
+    if (C && !C.isFirstPerson() && G.state === 'playing') C.setFirstPerson(true);
+    if (ARCH.cd > 0) ARCH.cd = Math.max(0, ARCH.cd - dt);
+    if (!ARCH.vm) archBuildViewModel();
+    if (ARCH.drawing) {
+      ARCH.drawT += dt;
+      const p = archPower();
+      archPowerFill.style.height = (p * 100).toFixed(0) + '%';
+      crosshairEl.classList.toggle('full', p >= 1);
+    }
+    archPoseViewModel(ARCH.drawing ? archPower() : 0, ARCH.drawing);
+    // character may change while on the range
+    if (ARCH.localBows) archGiveBow(M.playerMesh && M.playerMesh(), 'me', ARCH.localBows);
+    if (Coop && Coop.remotes) Coop.remotes.forEach((r, id) => { if (r.mesh && (!Coop.sameArena || Coop.sameArena(r))) archGiveBow(r.mesh, id, ARCH.remoteBows); });
+
+    // hit effects
+    for (const t of ARCH.targets) {
+      if (t.flashT > 0) {
+        t.flashT = Math.max(0, t.flashT - dt);
+        const k = t.flashT / 0.45;
+        t.flash.material.opacity = k * 0.9;
+        t.flash.scale.setScalar(1 + (1 - k) * 0.35);
+      } else if (t.flash.material.opacity !== 0) t.flash.material.opacity = 0;
+      const sh = t.grp.userData.shake || 0;
+      if (sh > 0) { t.grp.userData.shake = Math.max(0, sh - dt); t.disk.position.z = -Math.sin(sh * 40) * 0.06 * sh; }
+    }
+    // moving targets
+    const tt = performance.now() / 1000;
+    for (const t of ARCH.targets) {
+      if (!t.moving) continue;
+      t.grp.position.x = t.x0 + Math.sin(tt * t.spd + t.phase) * t.amp;
+    }
+    if (!ARCH.over) {
+      ARCH.time -= dt;
+      if (ARCH.time <= 0) {
+        ARCH.time = 0; ARCH.over = true;
+        ARCH.drawing = false;
+        const ov = archUi.querySelector('#archOver');
+        archUi.querySelector('#archOverTxt').textContent = 'Score: ' + ARCH.score + '\nHits: ' + ARCH.hits + ' / ' + ARCH.shots + ' shots\nBest: ' + ARCH.best;
+        ov.classList.remove('hidden');
+      }
+    }
+    if (ARCH.hintT > 0) { ARCH.hintT -= dt; archUi.querySelector('#archHint').style.opacity = ARCH.hintT < 1 ? String(Math.max(0, ARCH.hintT)) : '1'; }
+    ARCH.hudT += dt;
+    if (ARCH.hudT > 0.2) { ARCH.hudT = 0; archUpdateHud(); }
+
+    for (let i = ctx.arrows.length - 1; i >= 0; i--) {
+      const a = ctx.arrows[i];
+      a.life -= dt;
+      if (!a.stuck) {
+        if (a.vel && a.tpts) archStepArrow(a, dt);
+        else { // legacy arrow safety
+          a.stuck = true;
+        }
+      } else if (a.stuckOn && a.stuckOn.moving) {
+        // keep stuck arrows riding on moving targets
+      }
+      if (a.life <= 0) {
+        if (a.mesh && a.mesh.parent) a.mesh.parent.remove(a.mesh);
+        if (a.trail && a.trail.parent) a.trail.parent.remove(a.trail);
+        ctx.arrows.splice(i, 1);
       }
     }
   }
 
+  window.__mspArchery = {
+    state: ARCH,
+    shoot: (p) => shootArcheryArrow(p === undefined ? 1 : p),
+    draw: () => archStartDraw('test'),
+    release: () => archRelease(),
+    newRound: () => archNewRound(),
+    info: () => ({ on: ARCH.on, fp: window.__mspCam ? window.__mspCam.isFirstPerson() : null, score: ARCH.score, time: +ARCH.time.toFixed(1), over: ARCH.over, shots: ARCH.shots, hits: ARCH.hits, drawing: ARCH.drawing, power: +archPower().toFixed(2), arrows: ctx.arrows.map(a => ({ stuck: a.stuck, mine: a.mine, p: a.pos.toArray().map(v => +v.toFixed(2)) })), targets: ARCH.targets.map(t => ({ x: +t.grp.position.x.toFixed(2), y: +t.grp.position.y.toFixed(2), z: t.z, r: t.r, moving: t.moving })) })
+  };
+
+  /* ================================================================== */
+  /* ARCHERY RANGE: BOW SHOOTING & RING SCORING                         */
+  /* ================================================================== */
   function pvpSwing() {
     if (ctx.pvpHitCd > 0 || ctx.pvpMatchOver) return;
     ctx.pvpHitCd = 0.55;
@@ -1467,10 +2143,9 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     } else if (ctx.current === 'newyear') {
       newYear.renderHudActions(actionsEl);
     } else if (ctx.current === 'archery') {
-      actionsEl.classList.remove('hidden');
+      actionsEl.innerHTML = '';
+      actionsEl.classList.add('hidden');
       crosshairEl.classList.remove('hidden');
-      actionsEl.innerHTML = `<button class="ar-btn bow" id="btnBowShoot">🏹 SHOOT</button>`;
-      document.getElementById('btnBowShoot').onclick = (e) => { e.stopPropagation(); shootArcheryArrow(); };
     } else {
       actionsEl.classList.add('hidden');
     }
@@ -1501,14 +2176,12 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
       }
     });
     Coop.onPacketType('arrow', (m) => {
+      if (m.act === 'score') { const r = Coop.remotes && Coop.remotes.get(m.id); if (r) r.archScore = +m.sc || 0; return; }
       if (ctx.current !== 'archery' || !ctx.arenaGroup) return;
       const start = new THREE.Vector3(m.sx, m.sy, m.sz);
       const dir = new THREE.Vector3(m.dx, m.dy, m.dz);
-      const arrow = new THREE.Group();
-      const shaft = new THREE.Mesh(BOX, mat(0xd8c08a)); shaft.scale.set(0.08, 0.08, 0.9); arrow.add(shaft);
-      arrow.position.copy(start); arrow.lookAt(start.clone().add(dir));
-      ctx.arenaGroup.add(arrow);
-      ctx.arrows.push({ mesh: arrow, pos: start, vel: dir.multiplyScalar(34), stuck: false, life: 4.0, mine: false });
+      if (!isFinite(start.x + dir.x)) return;
+      makeArchFlyingArrow(start, dir.normalize(), +m.sp || 40, false, m.id);
     });
     Coop.onPacketType('pvpHit', (m) => {
       if (ctx.current !== 'pvp') return;
@@ -1533,7 +2206,6 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (e.code === 'KeyF') {
       if (ctx.current === 'pvp') pvpSwing();
-      else if (ctx.current === 'archery') shootArcheryArrow();
       else if (ctx.current === 'mars') marsBot.playerThrowRock();
     }
   });
@@ -1605,23 +2277,7 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     if (ctx.current === 'pvp') {
       if (ctx.pvpHitCd > 0) ctx.pvpHitCd = Math.max(0, ctx.pvpHitCd - dt);
     }
-    if (ctx.current === 'archery') {
-      if (ctx.bowCooldown > 0) ctx.bowCooldown = Math.max(0, ctx.bowCooldown - dt);
-      for (let i = ctx.arrows.length - 1; i >= 0; i--) {
-        const a = ctx.arrows[i];
-        a.life -= dt;
-        if (!a.stuck) {
-          a.vel.y -= 0.35 * dt;
-          a.pos.addScaledVector(a.vel, dt);
-          a.mesh.position.copy(a.pos);
-          if (a.pos.z <= ctx.targetCenter.z + 0.22) {
-            a.stuck = true; a.pos.z = ctx.targetCenter.z + 0.22; a.mesh.position.copy(a.pos);
-            scoreArcheryHit(a.pos, a.mine);
-          } else if (a.pos.y <= 0.1) a.stuck = true;
-        }
-        if (a.life <= 0) { if (ctx.arenaGroup) ctx.arenaGroup.remove(a.mesh); ctx.arrows.splice(i, 1); }
-      }
-    }
+    archUpdate(dt);
   }
   // The arena tick runs in its own rAF, which may run AFTER the game rendered the frame.
   // Re-apply the rocket camera constraint right before rendering so the camera is never

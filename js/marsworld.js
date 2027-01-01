@@ -48,7 +48,7 @@ function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 10139
 
 export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
   const { scene, camera, G, W } = M;
-  const st = { group: null, solids: [], loungers: [], sky: null, sun: null, clouds: null, active: false };
+  const st = { group: null, solids: [], walls: [], loungers: [], builtLoungers: [], fires: [], sky: null, sun: null, clouds: null, active: false };
   const rest = { lounger: null, btn: null };
   const shock = { t: 0, dur: 1.6, group: null, owner: null, btn: null, lastPhase: 'idle', lastHits: 0, lastHp: 100, lastGetup: false };
 
@@ -73,7 +73,20 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
   function buildTerrain(g) {
     const R = rng(20261229);
     // Outer desert (visual only) — continues to the foggy horizon
-    const outer = new THREE.Mesh(new THREE.PlaneGeometry(OUTER * 2, OUTER * 2), lambert(0xbf5524));
+    // v55: the outer desert plane used to cover the bunker hatch opening (orange floor between the
+    // grey walkways). Cut the hatch rectangle out of it so the entrance stays open and visible.
+    const outerShape = new THREE.Shape();
+    outerShape.moveTo(-OUTER, -OUTER); outerShape.lineTo(OUTER, -OUTER);
+    outerShape.lineTo(OUTER, OUTER); outerShape.lineTo(-OUTER, OUTER); outerShape.closePath();
+    {
+      // hatch opening (matches js/arenas.js cutout): X 12.9..16.1, Z -3.7..0.7; shape-Y = -world-Z
+      const hx1 = 12.9, hx2 = 16.1, sy1 = -0.7, sy2 = 3.7;
+      const hole = new THREE.Path();
+      hole.moveTo(hx1, sy1); hole.lineTo(hx1, sy2); hole.lineTo(hx2, sy2); hole.lineTo(hx2, sy1); hole.closePath();
+      outerShape.holes.push(hole);
+    }
+    const outer = new THREE.Mesh(new THREE.ShapeGeometry(outerShape), lambert(0xbf5524));
+    outer.name = 'marsOuterDesert';
     outer.rotation.x = -Math.PI / 2;
     outer.position.y = -0.03;
     g.add(outer);
@@ -286,6 +299,229 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
   /* ====================================================================== */
   /* PROPS                                                                    */
   /* ====================================================================== */
+  // grey stone pillow lying at the head end of a lounger (lounger local space)
+  const PILLOW_LZ = -0.72;
+  function makeStonePillow() {
+    const pg = new THREE.Group();
+    const stone = lambert(0x9a9a96);
+    const stoneDark = lambert(0x7d7d7a);
+    const pil = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.17, 0.58), stone);
+    pil.position.set(0, 0.665, PILLOW_LZ); pg.add(pil);
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.03, 0.06), stoneDark);
+    seam.position.set(0, 0.665, PILLOW_LZ); pg.add(seam);
+    return pg;
+  }
+
+  // Build one lounger + its upright fan umbrella (+ optional stone pillow) as a single group.
+  // Used by the Mars Bot / Wither "Build a lounger" command. Local space: foot +Z, head/backrest -Z.
+  function makeLoungerUnit() {
+    const grp = new THREE.Group();
+    const wood = lambert(0xb5763a);
+    const woodDark = lambert(0x8a5526);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.16, 2.6), wood);
+    seat.position.set(0, 0.5, 0.25); grp.add(seat);
+    for (const sx of [-0.55, 0, 0.55]) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 2.5), woodDark);
+      slat.position.set(sx, 0.59, 0.25); grp.add(slat);
+    }
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.14, 1.5), wood);
+    back.position.set(0, 0.95, -1.45); back.rotation.x = -0.62; grp.add(back);
+    for (const [lx, lz] of [[-0.62, 1.3], [0.62, 1.3], [-0.62, -0.9], [0.62, -0.9]]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.46, 0.14), woodDark);
+      leg.position.set(lx, 0.23, lz); grp.add(leg);
+    }
+    grp.add(makeStonePillow());
+    // upright fan umbrella behind the head end, slightly to the right
+    const b = new BoxBatch();
+    const ux = 1.55, uz = -1.9;
+    b.add(ux, 1.45, uz, 0.16, 2.9, 0.16, 0x6b4a2a);
+    const fanCols = [0x8a5a2e, 0xa8743c, 0x744a26];
+    const FR = 1.7, NF = 9;
+    for (let k = 0; k < NF; k++) {
+      const a = (k + 0.5) * (Math.PI / NF);
+      const seg = (Math.PI * FR / NF) * 1.08;
+      b.add(ux + Math.cos(a) * FR * 0.5, 2.9 + Math.sin(a) * FR * 0.5, uz, FR, seg, 0.12, fanCols[k % 3], 0, 0, a);
+    }
+    b.add(ux, 2.9, uz + 0.08, FR * 2 + 0.1, 0.14, 0.16, 0x5a3a1e);
+    b.build(lambert(0xffffff), grp);
+    const sh = new THREE.Mesh(new THREE.CircleGeometry(1.8, 18), new THREE.MeshBasicMaterial({ color: 0x8e3a14, transparent: true, opacity: 0.5 }));
+    sh.rotation.x = -Math.PI / 2; sh.position.set(ux * 0.6, 0.02, -0.2); grp.add(sh);
+    return grp;
+  }
+
+  const MAX_BUILT_LOUNGERS = 8;
+  function removeBuiltLounger(rec) {
+    if (rec.group.parent) rec.group.parent.remove(rec.group);
+    if (rec.plat) { const i = W.platforms.indexOf(rec.plat); if (i >= 0) W.platforms.splice(i, 1); }
+    if (rec.wall) rec.wall.off = true;
+    const j = st.loungers.indexOf(rec.lounger); if (j >= 0) st.loungers.splice(j, 1);
+    const k = st.builtLoungers.indexOf(rec); if (k >= 0) st.builtLoungers.splice(k, 1);
+    if (rest.lounger === rec.lounger) endLie();
+  }
+  // Place a built lounger; foot end toward `ry` facing. Returns the record.
+  function addBuiltLounger(x, z, ry, animate = 0.6) {
+    if (!st.group) return null;
+    while (st.builtLoungers.length >= MAX_BUILT_LOUNGERS) removeBuiltLounger(st.builtLoungers[0]);
+    const grp = makeLoungerUnit();
+    grp.position.set(x, 0, z);
+    grp.rotation.y = ry;
+    if (animate > 0) { grp.scale.setScalar(0.05); grp.userData.grow = { t: 0, dur: animate }; }
+    st.group.add(grp);
+    const cz = 0.1;
+    const lx = x + Math.sin(ry) * cz, lz = z + Math.cos(ry) * cz;
+    const lounger = { x: lx, z: lz, ry, top: 0.58, sx: x, sz: z, built: true };
+    st.loungers.push(lounger);
+    const plat = solid(x + Math.sin(ry) * 0.25, 0.58, z + Math.cos(ry) * 0.25, 1.5, 0.2, 2.6);
+    plat.ry = ry;
+    const w = wall(x + Math.sin(ry) * 0.05, z + Math.cos(ry) * 0.05, 0.8, 1.75, 1.25, ry);
+    const rec = { group: grp, lounger, plat, wall: w };
+    st.builtLoungers.push(rec);
+    return rec;
+  }
+  function updateGrow(dt) {
+    for (const rec of st.builtLoungers) {
+      const gr = rec.group.userData.grow;
+      if (!gr) continue;
+      gr.t += dt;
+      const k = Math.min(1, gr.t / gr.dur);
+      const e = 1 + 0.25 * Math.sin(k * Math.PI) ; // small pop
+      rec.group.scale.setScalar(Math.max(0.05, k * e > 1 ? 1 : k * e));
+      if (k >= 1) { rec.group.scale.setScalar(1); rec.group.userData.grow = null; }
+    }
+  }
+
+
+  /* ====================================================================== */
+  /* CAMPFIRE (v55): stone ring, crossed logs, flickering flames, glow, sparks */
+  /* ====================================================================== */
+  let flameTex = null;
+  function getFlameTex() {
+    if (flameTex) return flameTex;
+    const c = document.createElement('canvas'); c.width = 64; c.height = 96;
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(32, 70, 4, 32, 60, 44);
+    grd.addColorStop(0, 'rgba(255,255,210,1)');
+    grd.addColorStop(0.35, 'rgba(255,200,60,0.95)');
+    grd.addColorStop(0.7, 'rgba(255,110,20,0.7)');
+    grd.addColorStop(1, 'rgba(220,50,10,0)');
+    g.fillStyle = grd;
+    g.beginPath();
+    g.moveTo(32, 2);
+    g.bezierCurveTo(50, 30, 60, 52, 54, 74);
+    g.bezierCurveTo(48, 92, 16, 92, 10, 74);
+    g.bezierCurveTo(4, 52, 16, 34, 32, 2);
+    g.fill();
+    flameTex = new THREE.CanvasTexture(c);
+    return flameTex;
+  }
+  function addCampfire(x, z, animate = 0.5) {
+    if (!st.group) return null;
+    const grp = new THREE.Group();
+    grp.position.set(x, 0, z);
+    const stoneCols = [0x7a746c, 0x8d867c, 0x6a645d, 0x9a928a];
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const stn = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2 + (i % 3) * 0.03, 0), lambert(stoneCols[i % 4]));
+      stn.position.set(Math.cos(a) * 0.78, 0.14, Math.sin(a) * 0.78);
+      stn.rotation.set(i * 0.7, i * 1.3, i * 0.4);
+      stn.scale.set(1.2, 0.8, 1);
+      grp.add(stn);
+    }
+    // ash bed
+    const ash = new THREE.Mesh(new THREE.CircleGeometry(0.62, 14), new THREE.MeshBasicMaterial({ color: 0x3a2a22 }));
+    ash.rotation.x = -Math.PI / 2; ash.position.y = 0.015; grp.add(ash);
+    // crossed logs
+    const logMat = lambert(0x6b4226), logEnd = lambert(0xa8743c);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI + 0.3;
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 1.25, 6), logMat);
+      log.rotation.z = Math.PI / 2 - 0.28;
+      log.rotation.y = a;
+      log.position.set(Math.cos(a) * 0.12, 0.2 + (i % 2) * 0.1, Math.sin(a) * 0.12);
+      grp.add(log);
+    }
+    // flames: a few crossed planes with additive blending
+    const flames = [];
+    const flameMat = () => new THREE.MeshBasicMaterial({ map: getFlameTex(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    for (let i = 0; i < 4; i++) {
+      const f = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 1.05), flameMat());
+      f.rotation.y = (i / 4) * Math.PI;
+      f.position.y = 0.72;
+      grp.add(f); flames.push(f);
+    }
+    const core = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.62), flameMat());
+    core.position.y = 0.55; grp.add(core); flames.push(core);
+    // glow
+    const light = new THREE.PointLight(0xff9a3a, 1.4, 7, 1.6);
+    light.position.set(0, 0.9, 0); grp.add(light);
+    // sparks + smoke (one Points object)
+    const N = 18;
+    const pos = new Float32Array(N * 3);
+    const parts = [];
+    for (let i = 0; i < N; i++) { parts.push({ life: Math.random() * 1.6, max: 1.2 + Math.random() * 0.8, vx: (Math.random() - 0.5) * 0.3, vz: (Math.random() - 0.5) * 0.3, smoke: i % 3 === 0 }); }
+    const pgeo = new THREE.BufferGeometry();
+    pgeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(pgeo, new THREE.PointsMaterial({ color: 0xffb347, size: 0.11, transparent: true, opacity: 0.9, depthWrite: false }));
+    pts.frustumCulled = false;
+    grp.add(pts);
+    if (animate > 0) { grp.scale.setScalar(0.05); grp.userData.grow = { t: 0, dur: animate }; }
+    st.group.add(grp);
+    const w = wall(x, z, 0.85, 0.85, 0.6);
+    const rec = { group: grp, flames, core, light, pts, parts, pos, wall: w, t: Math.random() * 10, crackle: 0, x, z };
+    st.fires.push(rec);
+    return rec;
+  }
+  function removeCampfire(rec) {
+    if (!rec) return;
+    if (rec.group.parent) rec.group.parent.remove(rec.group);
+    if (rec.wall) rec.wall.off = true;
+    const i = st.fires.indexOf(rec); if (i >= 0) st.fires.splice(i, 1);
+  }
+  function updateFires(dt) {
+    updateGrow(dt);
+    for (const rec of st.builtLoungers) {
+      const gr = rec.group.userData.grow;
+      if (!gr) continue;
+    }
+    for (const f of st.fires) {
+      const gr = f.group.userData.grow;
+      if (gr) {
+        gr.t += dt;
+        const k = Math.min(1, gr.t / gr.dur);
+        f.group.scale.setScalar(Math.max(0.05, k));
+        if (k >= 1) { f.group.scale.setScalar(1); f.group.userData.grow = null; }
+      }
+      f.t += dt;
+      const t = f.t;
+      f.flames.forEach((fl, i) => {
+        const fl1 = 0.85 + 0.18 * Math.sin(t * 11 + i * 1.7) + 0.08 * Math.sin(t * 23 + i);
+        fl.scale.set(0.9 + 0.12 * Math.sin(t * 9 + i), fl1, 1);
+        fl.rotation.z = 0.08 * Math.sin(t * 7 + i * 2);
+        if (i === f.flames.length - 1) fl.rotation.y = t * 1.5;
+      });
+      f.light.intensity = 1.25 + 0.35 * Math.sin(t * 13) + 0.15 * Math.sin(t * 29);
+      // particles
+      const N = f.parts.length;
+      for (let i = 0; i < N; i++) {
+        const q = f.parts[i];
+        q.life += dt;
+        if (q.life > q.max) { q.life = 0; q.max = 1.2 + Math.random() * 0.8; }
+        const k = q.life / q.max;
+        f.pos[i * 3] = Math.sin(i * 2.3 + t * 2) * 0.12 * k + q.vx * q.life;
+        f.pos[i * 3 + 1] = 0.5 + k * (q.smoke ? 2.6 : 1.8);
+        f.pos[i * 3 + 2] = Math.cos(i * 1.7 + t * 1.6) * 0.12 * k + q.vz * q.life;
+      }
+      f.pts.geometry.attributes.position.needsUpdate = true;
+      // crackle
+      f.crackle -= dt;
+      if (f.crackle <= 0) {
+        f.crackle = 0.25 + Math.random() * 0.6;
+        const d = Math.hypot(G.x - f.x, G.z - f.z);
+        if (d < 9 && G.y > -1 && M.AudioSys && M.AudioSys.sfx) { try { M.AudioSys.sfx('fire'); } catch (e) {} }
+      }
+    }
+  }
+
   function buildLoungers(g) {
     // Row of wooden sun loungers with fan-shaped umbrellas (frame m33), south-east of the bunker hatch
     const wood = lambert(0xb5763a);
@@ -314,9 +550,11 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.46, 0.14), woodDark);
         leg.position.set(lx, 0.23, lz); grp.add(leg);
       }
+      // v55: stone pillow on the head end (in front of the raised backrest, -Z)
+      grp.add(makeStonePillow());
       g.add(grp);
       solid(s.x, 0.58, s.z + 0.25, 1.5, 0.2, 2.6);
-      st.loungers.push({ x: s.x, z: s.z + 0.1, ry: s.ry, top: 0.58 });
+      st.loungers.push({ x: s.x, z: s.z + 0.1, ry: s.ry, top: 0.58, sx: s.x, sz: s.z });
 
       // fan umbrella: pole + half-disc of slats (frames: brown/tan fan)
       const ux = s.x + (i % 2 ? 1.9 : -1.9), uz = s.z - 1.6;
@@ -328,7 +566,8 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
         const a = (k + 0.5) * (Math.PI / NF);           // 0..PI
         const seg = (Math.PI * FR / NF) * 1.08;
         // slat long axis is X; rotate around Z by (a - PI/2) so it points radially outward
-        batch.add(ux + Math.cos(a) * FR * 0.5, 2.9 + Math.sin(a) * FR * 0.5, uz, FR, seg, 0.12, fanCols[k % 3], 0, 0, a - Math.PI / 2);
+        // v55: rotate by a (not a - PI/2) so each slat points radially outward -> upright fan above the pole
+        batch.add(ux + Math.cos(a) * FR * 0.5, 2.9 + Math.sin(a) * FR * 0.5, uz, FR, seg, 0.12, fanCols[k % 3], 0, 0, a);
       }
       batch.add(ux, 2.9, uz + 0.08, FR * 2 + 0.1, 0.14, 0.16, 0x5a3a1e);
 
@@ -421,13 +660,75 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
     st.solids.push({ x: DX - 1, z: DZ, hx: 10.5, hz: 6.0, top: 6 });
   }
 
+
+  /* ====================================================================== */
+  /* SIDE COLLIDERS (v55): players can't walk through Mars structures.        */
+  /* walls: { x, z, hx, hz, ry, y0, y1, hole } in world space; ry rotates the  */
+  /* box; hole = optional doorway gap in local coords { lx, lz, hx, hz }.      */
+  /* ====================================================================== */
+  function wall(x, z, hx, hz, y1, ry = 0, y0 = -0.5, hole = null) {
+    const w = { x, z, hx, hz, ry, y0, y1, hole };
+    st.walls.push(w);
+    return w;
+  }
+  function buildStructureWalls() {
+    // sun loungers (low, but solid)
+    for (const l of st.loungers) {
+      if (l.built) continue;
+      wall(l.sx, l.sz + 0.05, 0.8, 1.75, 1.25, l.ry);
+    }
+    // fan umbrella poles
+    const spots = [[21.5, 9.5, 0], [25.5, 10.2, 1], [29.6, 9.6, 0], [33.4, 10.4, 1]];
+    spots.forEach(([x, z, odd]) => wall(x + (odd ? 1.9 : -1.9), z - 1.6, 0.16, 0.16, 2.9));
+    // Mars rover on its rock (40, -30)
+    wall(40, -30, 3.3, 2.7, 1.45);
+    // white lever box (8.6, 8.8)
+    wall(8.6, 8.8, 0.68, 0.58, 1.16);
+    // beige dome habitat (-62, -34): long axis along X, doorway on the +X end stays open
+    wall(-63, -34, 10.6, 6.1, 6, 0, -0.5, { lx: 8.6, lz: 0, hx: 2.4, hz: 1.55 });
+    // Mars rock-monster pile (-16, 14) + the slabs heaped around it
+    wall(-16, 14, 3.6, 3.4, 3.0);
+    // throw mountain (-38, 14): block the big base, leave the south stairs climbable
+    wall(MTN_X, MTN_Z, 8.0, 6.4, 10.5, 0, -0.5, { lx: 0, lz: 6.2, hx: 2.9, hz: 7.2, minY: 0.7 });
+    // satellite dish beside the bunker hatch
+    wall(14.5 + 1.6 + 1.35, -1.5 - 2.2 + 0.45, 0.5, 0.5, 2.2);
+    // launch pad under the rescue rocket is low: keep it walkable (rocket hull handled in arenas.js)
+  }
+  function resolveWalls() {
+    if (G.y < -1.0) return; // underground bunker / shaft has its own walls
+    const R = 0.34;
+    for (const w of st.walls) {
+      if (w.off) continue;
+      if (G.y >= w.y1 - 0.05 || G.y + 1.5 <= w.y0) continue;
+      const dx = G.x - w.x, dz = G.z - w.z;
+      const c = Math.cos(w.ry), s = Math.sin(w.ry);
+      // world -> local (inverse of rotation.y)
+      let lx = dx * c - dz * s;
+      let lz = dx * s + dz * c;
+      const ox = w.hx + R - Math.abs(lx), oz = w.hz + R - Math.abs(lz);
+      if (ox <= 0 || oz <= 0) continue;
+      if (w.hole) {
+        const h = w.hole;
+        if (Math.abs(lx - h.lx) < h.hx + R && Math.abs(lz - h.lz) < h.hz + R && (h.minY == null || G.y >= h.minY)) continue;
+      }
+      if (ox < oz) lx += (lx >= 0 ? ox : -ox);
+      else lz += (lz >= 0 ? oz : -oz);
+      // local -> world
+      G.x = w.x + lx * c + lz * s;
+      G.z = w.z - lx * s + lz * c;
+    }
+  }
+
   /* ====================================================================== */
   /* BUILD / UPDATE                                                           */
   /* ====================================================================== */
   function build(g) {
     st.group = g;
     st.solids = [];
+    st.walls = [];
     st.loungers = [];
+    st.builtLoungers = [];
+    st.fires = [];
     st.active = true;
     buildTerrain(g);
     buildMountains(g);
@@ -435,6 +736,7 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
     buildLoungers(g);
     buildRover(g);
     buildBaseProps(g);
+    buildStructureWalls();
     ensureButtons();
     rest.lounger = null;
   }
@@ -476,8 +778,10 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
         }
       }
     }
+    resolveWalls();
     updateLie();
     updateShock(dt);
+    updateFires(dt);
   }
 
   /* ====================================================================== */
@@ -523,8 +827,10 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
     rest.lounger = l;
     G.x = l.x; G.z = l.z; G.y = l.top;
     G.vx = 0; G.vz = 0; G.vy = 0;
-    // head toward the backrest (-Z in lounger local space)
-    G.facing = l.ry + Math.PI;
+    // head toward the backrest / stone pillow (-Z in lounger local space).
+    // v55: the lying pose tips the head toward local -Z, and local -Z maps to world
+    // (-sin ry, -cos ry) when facing = ry. (It used to be ry + PI, which put the head at the foot end.)
+    G.facing = l.ry;
     rest.since = performance.now();
   }
   function endLie() {
@@ -703,7 +1009,7 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
     pm.rotation.x = -Math.PI / 2 + 0.12; // lying on the back, slightly reclined
     // body lies along the lounger: shift so it rests on the seat
     pm.position.y += 0.55;
-    pm.position.z += 0.9;
+    // v55: facing is now ry (was ry + PI), so the local +Z shift toward the foot end flips sign
     pm.updateMatrixWorld(true);
     return () => { pm.rotation.x = saved.rx; pm.position.y = saved.py; pm.position.z = saved.pz; pm.updateMatrixWorld(true); };
   }
@@ -730,5 +1036,5 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
       };
     }
   };
-  return { build, update, unmount, triggerShock, st, rest, shock, MARS_HALF };
+  return { build, update, unmount, triggerShock, st, rest, shock, MARS_HALF, addBuiltLounger, addCampfire, removeCampfire };
 }

@@ -23,7 +23,7 @@ function box(parent, x, y, z, sx, sy, sz, m) {
 }
 
 // ---- areas in village-local coordinates (right side, behind the right-hand houses) ----
-export const RINK = { x0: 34, x1: 54, z0: -30, z1: -10 };      // 20 x 20 ice
+export const RINK = { x0: 34, x1: 62, z0: -33, z1: -4.5 };    // 28 x 28.5 ice (~2x the old 20 x 20 area)
 export const FIELD = { x0: 34, x1: 58, z0: -62, z1: -34 };     // snow field
 const inside = (a, x, z, pad = 0) => x > a.x0 - pad && x < a.x1 + pad && z > a.z0 - pad && z < a.z1 + pad;
 
@@ -57,7 +57,6 @@ const BOWS = [
 const EVENTS = [
   { id: 'santa', at: 10, dur: 60, ico: '🎅', name: 'SANTA GIFT DROP' },
   { id: 'battle', at: 13, dur: 60, ico: '❄️', name: 'SNOWBALL BATTLE' },
-  { id: 'race', at: 15.5, dur: 75, ico: '⛸️', name: 'ICE RINK RACE' },
   { id: 'contest', at: 17, dur: 60, ico: '⛄', name: 'SNOWMAN CONTEST' }
 ];
 
@@ -123,6 +122,7 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     seenGifts: new Set(),
     seenHits: new Set(),
     remoteFalls: new Map(),
+    remoteTricks: new Map(),
     ev: null,              // active event
     evDone: {},            // event id -> day index started
     banner: null,
@@ -474,19 +474,6 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     for (const sz of [cz - 2.6, cz + 2.6]) box(g, RINK.x0 - 0.9, 0, sz, 0.2, 2.2, 0.2, mat(0x6b4423));
     box(g, RINK.x0 - 0.9, 3.2, cz, 0.2, 0.2, 5.4, mat(0x6b4423));
     garland(g, [[RINK.x0 - 0.9, 3.2, cz - 2.6], [RINK.x0 - 0.9, 3.2, cz + 2.6]], 0.4);
-    // race checkpoints: 4 corners (local)
-    ny.racePts = [
-      { x: RINK.x0 + 3, z: cz },
-      { x: cx, z: RINK.z0 + 3 },
-      { x: RINK.x1 - 3, z: cz },
-      { x: cx, z: RINK.z1 - 3 }
-    ];
-    ny.raceMarks = ny.racePts.map((p, i) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.05, 16), basic(0xffe066, { transparent: true, opacity: 0.0 }));
-      m.position.set(p.x, 0.14, p.z);
-      g.add(m);
-      return m;
-    });
   }
 
   function buildField(d) {
@@ -602,31 +589,62 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     const pom = new THREE.Mesh(BOX, white); pom.scale.set(hs * 0.3, hs * 0.3, hs * 0.3); pom.position.set(hi.x, hi.top + hs * 0.85, -hs * 0.62); hat.add(pom);
     hat.userData.noSkin = true;
     mesh.add(hat);
+    // the red Santa hat replaces crowns / other hats while on the rink; restored on exit
+    const hidden = [];
+    const hide = (o) => { if (o && o !== hat && o.visible) { o.visible = false; hidden.push(o); } };
+    hide(mesh.userData.skinAcc);
+    if (giftHat && giftHat.parent === mesh) hide(giftHat);
+    for (const ch of mesh.children) {
+      if (ch !== hat && ch.userData && ch.userData.nyGiftHat) hide(ch);
+    }
     const skates = [];
-    const legs = (mesh.userData.parts && mesh.userData.parts.legs) || [];
+    const parts = mesh.userData.parts || {};
+    const legs = parts.legs || [];
+    const mkSkate = (k) => {
+      const sk = new THREE.Group();
+      const boot = new THREE.Mesh(BOX, mat(0xf4f7fb)); boot.scale.set(0.3 * k, 0.16 * k, 0.46 * k); boot.position.set(0, 0.1 * k, 0.05 * k); sk.add(boot);
+      const blade = new THREE.Mesh(BOX, mat(0xb8c4d0)); blade.scale.set(0.05 * k, 0.1 * k, 0.6 * k); blade.position.set(0, -0.03 * k, 0.05 * k); sk.add(blade);
+      const toe = new THREE.Mesh(BOX, mat(0xb8c4d0)); toe.scale.set(0.05 * k, 0.08 * k, 0.06 * k); toe.position.set(0, 0.0, 0.33 * k); sk.add(toe);
+      sk.userData.noSkin = true;
+      return sk;
+    };
     if (legs.length) {
+      // attach to the FEET: bottom of the leg (the knee group holds the shin)
       for (const leg of legs) {
-        const sk = new THREE.Group();
-        const boot = new THREE.Mesh(BOX, mat(0xf4f7fb)); boot.scale.set(0.32, 0.2, 0.5); boot.position.set(0, -0.36, 0.06); sk.add(boot);
-        const blade = new THREE.Mesh(BOX, mat(0xb8c4d0)); blade.scale.set(0.06, 0.12, 0.62); blade.position.set(0, -0.5, 0.06); sk.add(blade);
-        leg.add(sk);
+        const len = leg.userData.legLen || 0.72;
+        const thick = leg.userData.legThick || 0.25;
+        const k = Math.max(0.55, Math.min(1.25, thick / 0.25));
+        const sk = mkSkate(k);
+        if (leg.userData.knee) { sk.position.set(0, -len / 2 + 0.02, 0); leg.userData.knee.add(sk); }
+        else { sk.position.set(0, -len + 0.02, 0); leg.add(sk); }
         skates.push(sk);
       }
-    } else {
-      // Ghast etc: skates under the body
-      const sk = new THREE.Group();
-      for (const sx of [-0.4, 0.4]) {
-        const blade = new THREE.Mesh(BOX, mat(0xb8c4d0)); blade.scale.set(0.08, 0.12, 0.9); blade.position.set(sx, -0.1, 0); sk.add(blade);
+    } else if (char === 'Ghast') {
+      // tiny skates on the tips of two front tentacles
+      const tent = parts.tentacles || [];
+      for (const t of [tent[0], tent[2]].filter(Boolean)) {
+        const sk = mkSkate(0.6);
+        sk.position.set(0, -0.9, 0);
+        t.add(sk); skates.push(sk);
       }
+    } else {
+      // Slime: two little skates under the jelly body
+      const sk = new THREE.Group();
+      for (const sx of [-0.3, 0.3]) {
+        const one = mkSkate(0.9); one.position.set(sx, 0.06, 0); sk.add(one);
+      }
+      sk.position.y = 0;
       mesh.add(sk);
       skates.push(sk);
     }
-    return { hat, skates };
+    return { hat, skates, hidden };
   }
   function removeGear(mesh, gear) {
     if (!gear) return;
     if (gear.hat && gear.hat.parent) gear.hat.parent.remove(gear.hat);
     gear.skates.forEach(s => { if (s.parent) s.parent.remove(s); });
+    (gear.hidden || []).forEach(o => { o.visible = true; });
+    gear.hidden = [];
   }
 
   function enterRink() {
@@ -676,6 +694,7 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
   let savedPose = null;
   function applyFallPoseToMesh(pm, k) {
     if (!pm) return;
+    pm.userData._nyFallPosed = true;
     pm.rotation.x = -Math.PI / 2 * k; // lie flat on the back on the ice!
     pm.rotation.z = 0.12 * k;
     pm.position.y = 0.24 * k;
@@ -702,7 +721,11 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
   }
   function resetPose() {
     const pm = M.playerMesh && M.playerMesh();
-    if (pm && savedPose) { pm.rotation.x = savedPose.rx; pm.rotation.z = savedPose.rz || 0; pm.position.y = savedPose.py; }
+    if (pm) {
+      resetAllLimbs(pm);
+      if (savedPose) { pm.rotation.x = savedPose.rx; pm.rotation.z = savedPose.rz || 0; pm.position.y = savedPose.py; }
+      pm.userData._nyFallPosed = false;
+    }
     savedPose = null;
   }
 
@@ -803,12 +826,220 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
       if (headOk) p.head.rotation.set(0.04, 0, 0);
     }
   }
+  // Full reset of every limb a custom pose may have touched (legs incl. knees, arms, tentacles, head).
+  function resetAllLimbs(pm) {
+    if (!pm) return;
+    const p = pm.userData && pm.userData.parts;
+    if (p) {
+      for (const l of [...(p.legs || []), ...(p.arms || []), ...(p.tentacles || [])]) {
+        l.rotation.set(0, 0, 0);
+        if (l.userData.knee) l.userData.knee.rotation.set(0, 0, 0);
+      }
+      if (p.head && p.head !== pm) p.head.rotation.set(0, 0, 0);
+    }
+    if (pm.userData && pm.userData._nySlimeSquash) {
+      const sc = pm.userData.gameplayScale || 1;
+      pm.scale.set(sc, sc, sc);
+      pm.userData._nySlimeSquash = false;
+    }
+    pm.rotation.x = 0; pm.rotation.z = 0;
+    pm.position.y = 0;
+  }
   function clearTubeSitPose(pm) {
     if (!pm || !pm.userData || !pm.userData._nyTubePosed) return;
     pm.userData._nyTubePosed = false;
-    if (pm.userData._nySlimeSquash) { pm.scale.set(1, 1, 1); pm.userData._nySlimeSquash = false; }
-    pm.rotation.set(0, 0, 0);
+    resetAllLimbs(pm);
+  }
+
+  // ---- skating animation (v55) ----
+  // Lean forward, alternating push-glide leg strokes, arm swing; gentle sway while gliding idle.
+  const skatePhase = new WeakMap();
+  function applySkatePose(pm, char, speed, dt, t, balance) {
+    if (!pm) return;
+    const p = (pm.userData && pm.userData.parts) || {};
+    const legs = p.legs || [], arms = p.arms || [], tent = p.tentacles || [];
+    let ph = skatePhase.get(pm) || 0;
+    const moving = speed > 0.35;
+    ph += dt * (moving ? 3.2 + speed * 0.55 : 1.6);
+    skatePhase.set(pm, ph);
+    pm.userData._nySkatePosed = true;
+    const amp = moving ? Math.min(1, 0.35 + speed / 9) : 0;
+    const wob = balance > 0.55 ? Math.sin(t * 13) * (balance - 0.55) * 0.35 : 0;
+    const sway = Math.sin(t * 1.8) * 0.05;
+    if (char === 'Ghast') {
+      pm.rotation.x = 0.22 * amp + sway * 0.5;
+      pm.rotation.z = Math.sin(ph) * 0.12 * amp + wob;
+      tent.forEach((tt, i) => { tt.rotation.x = -0.35 * amp + Math.sin(ph + i) * 0.2; });
+      return;
+    }
+    if (!legs.length) {
+      // Slime: bouncy side-to-side squish glide
+      pm.rotation.z = Math.sin(ph) * 0.16 * Math.max(amp, 0.3) + wob;
+      pm.rotation.x = 0.12 * amp;
+      pm.position.y = Math.abs(Math.sin(ph)) * 0.08 * amp;
+      return;
+    }
+    pm.rotation.x = (char === 'Wither Skeleton' ? 0.2 : 0.28) * Math.max(amp, moving ? 0 : 0.25) + (moving ? 0 : 0);
+    if (!moving) pm.rotation.x = 0.06;
+    pm.rotation.z = Math.sin(ph) * 0.07 * amp + sway * (moving ? 0.3 : 1) + wob;
+    const sw = Math.sin(ph);
+    if (char === 'Creeper') {
+      // four legs: diagonal pairs push alternately
+      legs.forEach((l, i) => {
+        const sgn = (i === 0 || i === 3) ? 1 : -1;
+        l.rotation.set(sgn * sw * 0.55 * amp - 0.1, 0, 0);
+        if (l.userData.knee) l.userData.knee.rotation.x = Math.max(0, -sgn * sw) * 0.5 * amp;
+      });
+      return;
+    }
+    if (legs[0]) {
+      legs[0].rotation.set(-0.12 + sw * 0.55 * amp - (sw < 0 ? 0.25 * amp : 0), 0, -0.04);
+      if (legs[0].userData.knee) legs[0].userData.knee.rotation.x = Math.max(0, sw) * 0.7 * amp;
+    }
+    if (legs[1]) {
+      legs[1].rotation.set(-0.12 - sw * 0.55 * amp - (sw > 0 ? 0.25 * amp : 0), 0, 0.04);
+      if (legs[1].userData.knee) legs[1].userData.knee.rotation.x = Math.max(0, -sw) * 0.7 * amp;
+    }
+    if (arms.length >= 2) {
+      const armAmp = char === 'Zombie' ? 0.25 : 0.6;
+      arms[0].rotation.set(-0.35 - sw * armAmp * amp, 0, -0.35 - 0.15 * amp);
+      arms[1].rotation.set(-0.35 + sw * armAmp * amp, 0, 0.35 + 0.15 * amp);
+      if (char === 'Wither Skeleton') { arms[0].rotation.z = -0.55; arms[1].rotation.z = 0.55; } // graceful
+    }
+  }
+  function clearSkatePose(pm) {
+    if (!pm || !pm.userData || !pm.userData._nySkatePosed) return;
+    pm.userData._nySkatePosed = false;
+    resetAllLimbs(pm);
+  }
+
+
+  // ---- skating tricks (v55) ----
+  const TRICKS = [
+    { id: 'spin', name: '🌀 SPIN 360!', dur: 1.0 },
+    { id: 'axel', name: '💫 AXEL JUMP!', dur: 1.1 },
+    { id: 'arabesque', name: '🦩 ARABESQUE!', dur: 1.6 },
+    { id: 'crouch', name: '🦆 CROUCH GLIDE!', dur: 1.5 },
+    { id: 'pose', name: '⭐ STAR POSE!', dur: 1.3 }
+  ];
+  let trickBtn = null, trickPop = null;
+  function ensureTrickUi() {
+    if (trickBtn) return;
+    const stl = document.createElement('style');
+    stl.textContent = '#nyTrickBtn{position:fixed;right:18px;bottom:300px;z-index:27;padding:9px 16px;border-radius:16px;border:3px solid #fff;background:linear-gradient(135deg,#7b2ff7,#f107a3);color:#fff;font-weight:900;font-size:16px;cursor:pointer;box-shadow:0 4px 0 rgba(0,0,0,.25);touch-action:manipulation;}' +
+      '#nyTrickBtn.hidden{display:none;}' +
+      '#nyTrickPop{position:fixed;left:50%;top:118px;transform:translateX(-50%);z-index:26;padding:6px 16px;border-radius:14px;background:rgba(123,47,247,.85);border:2px solid #fff;color:#fff;font:900 18px system-ui,sans-serif;text-align:center;pointer-events:none;transition:opacity .25s;white-space:nowrap;}' +
+      '#nyTrickPop.hidden{opacity:0;}';
+    document.head.appendChild(stl);
+    trickBtn = document.createElement('button');
+    trickBtn.id = 'nyTrickBtn'; trickBtn.className = 'hidden';
+    trickBtn.textContent = '🌀 TRICK';
+    const press = (e) => { e.stopPropagation(); e.preventDefault(); doTrick(); };
+    trickBtn.addEventListener('pointerdown', press);
+    document.body.appendChild(trickBtn);
+    trickPop = document.createElement('div');
+    trickPop.id = 'nyTrickPop'; trickPop.className = 'hidden';
+    document.body.appendChild(trickPop);
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'KeyY' || e.repeat) return;
+      if (!ny.built || !inVillageWorld() || !ny.on) return;
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      doTrick();
+    });
+  }
+  function showTrickPop(text) {
+    ensureTrickUi();
+    trickPop.textContent = text;
+    trickPop.classList.remove('hidden');
+    clearTimeout(showTrickPop.t);
+    showTrickPop.t = setTimeout(() => trickPop.classList.add('hidden'), 1600);
+  }
+  function doTrick() {
+    if (!ny.on || ny.fall || ny.trick || ny.liftRide || ny.sled) return;
+    const now = performance.now() / 1000;
+    const k = (ny.trickIdx || 0) % TRICKS.length;
+    ny.trickIdx = k + 1;
+    const def = TRICKS[k];
+    ny.trick = { k, t: 0, dur: def.dur };
+    ny.combo = (ny.comboAt && now - ny.comboAt < 4.5) ? (ny.combo || 0) + 1 : 1;
+    ny.comboAt = now + def.dur;
+    const coins = 2 + Math.min(4, ny.combo - 1);
+    try { if (window.__msp && window.__msp.addLocalCoins) window.__msp.addLocalCoins(coins); } catch (e) {}
+    showTrickPop(def.name + '  +' + coins + ' 🪙' + (ny.combo > 1 ? '  COMBO x' + ny.combo : ''));
+    sfx('coin');
+    // fast tricks wobble the balance a bit
+    const sp = Math.hypot(ny.vx || 0, ny.vz || 0);
+    if (sp > 4) {
+      ny.balance = Math.min(1, (ny.balance || 0) + 0.06 + Math.min(0.14, (sp - 4) * 0.02));
+      if (ny.balance >= 1 && !isWither(myChar())) { ny.trick = null; if (startFall('balance')) { ny.balance = 0; ny.combo = 0; toast('💫 Lost balance during a trick!'); } }
+      if (isWither(myChar()) && ny.balance > 0.92) ny.balance = 0.92;
+    }
+    send({ t: 'nyr', a: 'trick', k });
+  }
+  function updateTrick(dt) {
+    ensureTrickUi();
+    const show = ny.on && !ny.fall && !ny.liftRide && !ny.sled;
+    trickBtn.classList.toggle('hidden', !show);
+    if (ny.trick) {
+      ny.trick.t += dt;
+      if (ny.trick.t >= ny.trick.dur || !ny.on || ny.fall) {
+        ny.trick = null;
+        const pm = M.playerMesh && M.playerMesh();
+        if (pm && pm.userData._nyTrickPosed) { pm.userData._nyTrickPosed = false; pm.rotation.y = 0; pm.position.y = 0; resetAllLimbs(pm); }
+      }
+    }
+  }
+  function applyTrickPose(pm, char, k, u) {
+    if (!pm) return;
+    const p = (pm.userData && pm.userData.parts) || {};
+    const legs = p.legs || [], arms = p.arms || [], tent = p.tentacles || [];
+    const ease = Math.sin(Math.min(1, Math.max(0, u)) * Math.PI); // 0 -> 1 -> 0
+    pm.userData._nyTrickPosed = true;
+    pm.rotation.y = 0;
+    const id = TRICKS[k] ? TRICKS[k].id : 'spin';
+    const setArms = (x, z) => { if (arms.length >= 2) { arms[0].rotation.set(x, 0, -z); arms[1].rotation.set(x, 0, z); } };
+    if (id === 'spin') {
+      pm.rotation.y = u * Math.PI * 2;
+      pm.rotation.x = 0.05;
+      setArms(-0.2, 0.15);
+      legs.forEach(l => { l.rotation.set(0, 0, 0); if (l.userData.knee) l.userData.knee.rotation.x = 0; });
+    } else if (id === 'axel') {
+      pm.position.y = Math.sin(Math.min(1, u) * Math.PI) * 1.3;
+      pm.rotation.y = u * Math.PI * 2;
+      pm.rotation.x = 0.1;
+      legs.forEach((l, i) => { l.rotation.set(-0.5 * ease, 0, 0); if (l.userData.knee) l.userData.knee.rotation.x = 1.0 * ease; });
+      setArms(-0.6, 0.3);
+    } else if (id === 'arabesque') {
+      pm.rotation.x = 0.55 * ease;
+      if (legs.length >= 2 && char !== 'Creeper') {
+        legs[0].rotation.set(-0.1, 0, 0);
+        legs[1].rotation.set(1.35 * ease, 0, 0.1);
+        if (legs[1].userData.knee) legs[1].userData.knee.rotation.x = 0;
+      } else legs.forEach((l, i) => { l.rotation.set((i >= 2 ? 0.9 : -0.3) * ease, 0, 0); });
+      setArms(-0.3, 1.35 * ease + 0.1);
+      tent.forEach((t, i) => { t.rotation.x = (i % 2 ? 0.8 : -0.5) * ease; });
+    } else if (id === 'crouch') {
+      pm.position.y = -0.45 * ease;
+      pm.rotation.x = 0.35 * ease;
+      legs.forEach(l => { l.rotation.set(-1.25 * ease, 0, 0); if (l.userData.knee) l.userData.knee.rotation.x = 2.1 * ease; });
+      setArms(-1.2 * ease, 0.1);
+      if (!legs.length) pm.scale.y = 1 - 0.4 * ease;
+    } else {
+      // star pose: arms up wide, legs apart
+      pm.rotation.x = -0.08 * ease;
+      setArms(-2.6 * ease, 0.55 * ease + 0.1);
+      if (legs.length >= 2) { legs[0].rotation.set(0, 0, -0.45 * ease); legs[1].rotation.set(0, 0, 0.45 * ease); }
+      tent.forEach((t, i) => { t.rotation.z = (i % 2 ? 0.6 : -0.6) * ease; });
+    }
+  }
+  function clearTrickPose(pm) {
+    if (!pm || !pm.userData || !pm.userData._nyTrickPosed) return;
+    pm.userData._nyTrickPosed = false;
+    pm.rotation.y = 0;
     pm.position.y = 0;
+    if (!pm.userData._nySlimeSquash) { const sc = pm.userData.gameplayScale || 1; pm.scale.y = sc; }
+    resetAllLimbs(pm);
   }
 
   // Apply rink fall & tube sitting poses directly before WebGL render (AFTER game.js animateCharacter()!)
@@ -821,10 +1052,26 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
         applyTubeSitPose(pm, myChar(), tnow, !!ny.sled.started && !ny.sled.done);
       } else {
         if (pm.userData && pm.userData._nyTubePosed) clearTubeSitPose(pm);
+        if (ny.liftRide) {
+          applyTubeSitPose(pm, myChar(), tnow, false);
+        } else if (pm.userData && pm.userData._nyTubePosed && !ny.sled) {
+          clearTubeSitPose(pm);
+        }
         if (ny.fall) {
           const f = ny.fall;
           const k = f.t < 0.25 ? f.t / 0.25 : (f.t > f.down ? Math.max(0, 1 - (f.t - f.down) / f.getup) : 1);
           applyFallPoseToMesh(pm, k);
+        } else if (pm.userData && pm.userData._nyFallPosed) {
+          pm.userData._nyFallPosed = false;
+          resetAllLimbs(pm);
+        }
+        if (ny.on && !ny.fall && !ny.liftRide && !ny.sled) {
+          applySkatePose(pm, myChar(), Math.hypot(ny.vx, ny.vz), ny.frameDt || 0.016, tnow, ny.balance || 0);
+          if (ny.trick) applyTrickPose(pm, myChar(), ny.trick.k, ny.trick.t / ny.trick.dur);
+          else clearTrickPose(pm);
+        } else {
+          if (pm.userData && pm.userData._nySkatePosed) clearSkatePose(pm);
+          clearTrickPose(pm);
         }
       }
     }
@@ -837,13 +1084,34 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
           const lp = w2l(r.root.position.x, r.root.position.z);
           const sliding = lp.z > HILL.top - 1.5 && lp.z < HILL.bot + 2.0;
           applyTubeSitPose(r.mesh, rChar, tnow, sliding);
+        } else if (ny.remoteLift && ny.remoteLift.has(id)) {
+          applyTubeSitPose(r.mesh, r.char || '', tnow, false);
         } else if (r.mesh.userData && r.mesh.userData._nyTubePosed) {
           clearTubeSitPose(r.mesh);
         }
         const rf = ny.remoteFalls && ny.remoteFalls.get(id);
+        const rlp = w2l(r.root.position.x, r.root.position.z);
+        const rOnIce = inside(RINK, rlp.x, rlp.z, 0.3) && r.root.position.y < 3;
+        if (!rf && rOnIce && ride === undefined && !(ny.remoteLift && ny.remoteLift.has(id))) {
+          const prev = r.mesh.userData._nyLastPos;
+          const cur = { x: r.root.position.x, z: r.root.position.z };
+          const sp = prev ? Math.hypot(cur.x - prev.x, cur.z - prev.z) / Math.max(0.001, ny.frameDt || 0.016) : 0;
+          r.mesh.userData._nyLastPos = cur;
+          r.mesh.userData._nySp = (r.mesh.userData._nySp || 0) * 0.8 + Math.min(sp, 14) * 0.2;
+          applySkatePose(r.mesh, r.char || '', r.mesh.userData._nySp, ny.frameDt || 0.016, tnow, 0);
+        } else if (r.mesh.userData && r.mesh.userData._nySkatePosed) {
+          clearSkatePose(r.mesh);
+        }
+        const rt = ny.remoteTricks && ny.remoteTricks.get(id);
+        if (rt && rOnIce && !rf) {
+          const u = (tnow - rt.at) / TRICKS[rt.k].dur;
+          if (u >= 1) { ny.remoteTricks.delete(id); clearTrickPose(r.mesh); }
+          else applyTrickPose(r.mesh, r.char || '', rt.k, u);
+        } else if (rt) { ny.remoteTricks.delete(id); clearTrickPose(r.mesh); }
+        else clearTrickPose(r.mesh);
         if (rf) {
           const el = tnow - rf.at;
-          if (el >= 1.7) { ny.remoteFalls.delete(id); r.mesh.rotation.set(0, 0, 0); r.mesh.position.y = 0; }
+          if (el >= 1.7) { ny.remoteFalls.delete(id); resetAllLimbs(r.mesh); }
           else {
             const k = el < 0.25 ? el / 0.25 : (el > 1.1 ? Math.max(0, 1 - (el - 1.1) / 0.6) : 1);
             applyFallPoseToMesh(r.mesh, k);
@@ -870,7 +1138,6 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     ny.fallen++;
     sfx('fall');
     toast(cause === 'snowball' ? '❄️ Hit by a snowball! You fell!' : '💫 You slipped and fell!');
-    if (ny.race && !ny.race.fell) { ny.race.fell = true; toast('🏁 You fell — this lap does not count!'); }
     send({ t: 'nyr', a: 'fell', c: cause });
     return true;
   }
@@ -879,11 +1146,40 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     resetPose();
   }
 
+  // ---- balance meter (v55) ----
+  let balEl = null, balFill = null, balHint = null;
+  function ensureBalanceUi() {
+    if (balEl) return;
+    const stl = document.createElement('style');
+    stl.textContent = '#nyBalance{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:25;width:170px;padding:5px 8px 6px;border-radius:12px;background:rgba(15,30,60,.72);border:2px solid rgba(255,255,255,.7);color:#fff;font:900 12px system-ui,sans-serif;text-align:center;pointer-events:none;}' +
+      '#nyBalance.hidden{display:none;}#nyBalance .trk{height:9px;border-radius:6px;background:rgba(255,255,255,.25);overflow:hidden;margin-top:3px;}' +
+      '#nyBalance .fil{height:100%;width:0%;background:linear-gradient(90deg,#5eff7a,#ffe066,#ff4d4d);transition:width .08s linear;}';
+    document.head.appendChild(stl);
+    balEl = document.createElement('div'); balEl.id = 'nyBalance'; balEl.className = 'hidden';
+    balEl.innerHTML = '<span class="lbl">⛸️ Balance</span><div class="trk"><div class="fil"></div></div><div class="hint"></div>';
+    document.body.appendChild(balEl);
+    balFill = balEl.querySelector('.fil'); balHint = balEl.querySelector('.hint');
+  }
+  function updateBalanceUi() {
+    ensureBalanceUi();
+    const show = ny.on && inVillageWorld() && G.state === 'playing';
+    balEl.classList.toggle('hidden', !show);
+    if (!show) return;
+    const b = ny.fall ? 1 : (ny.balance || 0);
+    balFill.style.width = Math.round(b * 100) + '%';
+    const hint = ny.fall ? '🧍 Stop moving to stand up!' : (b > 0.45 ? '⚠️ Stop to keep balance!' : '');
+    if (balHint.textContent !== hint) balHint.textContent = hint;
+    balEl.querySelector('.lbl').textContent = isWither(myChar()) ? '⛸️ Balance: Wither never falls 😎' : '⛸️ Balance';
+  }
+
   function updateRink(dt) {
+    ny.frameDt = dt;
+    updateBalanceUi();
     const px = PLX(), pz = PLZ();
     const onIce = inside(RINK, px, pz, 0.3) && G.y < 3;
     if (onIce && !ny.on) enterRink();
     if (!onIce && ny.on) exitRink();
+    updateTrick(dt);
 
     // remote gear visuals
     if (Coop && Coop.remotes) {
@@ -913,11 +1209,15 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
       G.vx = wv.x; G.vz = wv.z;
       // domino: knock down players in front
       dominoCheck();
-      if (f.t >= f.down + f.getup) endFall();
+      // v55: after falling you must hold still for ~1 s to stand back up
+      const inpF = inputLocal();
+      if (inpF.mag < 0.08) f.still = (f.still || 0) + dt; else f.still = 0;
+      if (f.t >= f.down && f.still >= 1.0) endFall();
+      else if (f.t >= f.down && !f.hinted) { f.hinted = true; toast('🧍 Stop moving for 1 second to stand up!'); }
       return;
     }
 
-    if (!ny.on) return;
+    if (!ny.on) { ny.balance = 0; return; }
     // slippery physics: our own velocity follows input slowly (momentum), keeps gliding
     const inp = inputLocal();
     const inSpeed = inp.mag * 10.6;
@@ -940,6 +1240,21 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     const wv = velToWorld(ny.vx, ny.vz);
     G.vx = wv.x; G.vz = wv.z;
 
+    // balance: builds while you keep moving (faster with RUN); release the joystick / keys to steady yourself
+    {
+      const inpNow = inputLocal();
+      const trying = inpNow.mag > 0.08;
+      const sprint = !!(G.running || G.touchSprint);
+      ny.balance = ny.balance || 0;
+      if (trying) ny.balance += dt * (sprint ? 0.2 : 0.11) * (0.6 + 0.4 * inpNow.mag);
+      else ny.balance -= dt * 0.55;
+      ny.balance = Math.max(0, Math.min(1, ny.balance));
+      if (ny.balance >= 1 && !isWither(myChar())) {
+        if (startFall('balance')) { ny.balance = 0; toast('💫 Lost balance! Stop moving to stand up.'); }
+      }
+      if (isWither(myChar()) && ny.balance > 0.92) ny.balance = 0.92; // wobbles but never falls
+    }
+
     // crash into boards/obstacles at speed
     const speed = Math.hypot(ny.vx, ny.vz);
     if (speed > 4.5 && ny.rinkWalls) {
@@ -952,8 +1267,6 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
         }
       }
     }
-    // race checkpoints
-    if (ny.race && ny.ev && ny.ev.id === 'race') updateRace();
   }
 
   function dominoCheck() {
@@ -1201,7 +1514,6 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     if (!fromRemote) send({ t: 'nyr', a: 'ev', eid: id }); // 'eid', not 'id': 'id' is the sender id in co-op packets
     if (id === 'santa') startSanta();
     if (id === 'battle') startBattle();
-    if (id === 'race') startRace();
     if (id === 'contest') startContest();
     renderScore();
   }
@@ -1210,7 +1522,6 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     const ev = ny.ev;
     ev.phase = 'play';
     ev.t = 0;
-    if (ev.id === 'race') { ny.race.next = 0; ny.race.started = false; ny.race.fell = false; ny.race.lapT = 0; }
   }
 
   function endEvent(silent = false) {
@@ -1218,7 +1529,6 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     if (!ev) return;
     ny.ev = null;
     if (ev.id === 'santa') stopSanta();
-    if (ev.id === 'race') stopRace();
     if (ev.id === 'contest') stopContest();
     setBanner(null);
     scoreEl.classList.add('hidden');
@@ -1258,7 +1568,6 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     ev.t += dt;
     setBanner(ev.def.ico + ' ' + ev.def.name, 'Time left: ' + fmtCountdown(ev.def.dur - ev.t));
     if (ev.id === 'santa') updateSanta(dt);
-    if (ev.id === 'race') updateRaceTimer(dt);
     if (ev.t >= ev.def.dur) endEvent();
   }
   function isNearVillageArea() {
@@ -1345,41 +1654,6 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     setTimeout(() => toast(msg), 300);
     ny.seenHits.clear();
     ny.scores = { team0: { n: '🔴 Red team', v: 0 }, team1: { n: '🔵 Blue team', v: 0 } };
-  }
-
-  // Race
-  function startRace() {
-    ny.race = { next: 0, started: false, fell: false, lapT: 0, finished: false };
-    ny.raceMarks.forEach(m => { m.material.opacity = 0.55; });
-    toast('⛸️ Go to the ICE RINK! Skate through the glowing circles for one lap.');
-  }
-  function stopRace() {
-    if (ny.raceMarks) ny.raceMarks.forEach(m => { m.material.opacity = 0; });
-    ny.race = null;
-  }
-  function updateRaceTimer(dt) {
-    if (ny.race && ny.race.started && !ny.race.finished) ny.race.lapT += dt;
-  }
-  function updateRace() {
-    const r = ny.race;
-    if (!r || r.finished || !ny.ev || ny.ev.phase !== 'play') return;
-    const p = ny.racePts[r.next % 4];
-    ny.raceMarks.forEach((m, i) => m.material.color.setHex(i === r.next % 4 ? 0x5eff7a : 0xffe066));
-    if (Math.hypot(PLX() - p.x, PLZ() - p.z) < 2.0) {
-      if (r.next === 0) { r.started = true; r.lapT = 0; r.fell = false; }
-      r.next++;
-      sfx('coin');
-      if (r.next >= 5) {
-        r.finished = true;
-        if (r.fell) { toast('🏁 Lap done, but you fell — no time counted.'); }
-        else {
-          const score = Math.max(1, 100 - r.lapT * 2);
-          addScore(myId(), myName() + ' (' + r.lapT.toFixed(1) + 's)', score, true);
-          send({ t: 'nyr', a: 'score', k: myId(), n: myName() + ' (' + r.lapT.toFixed(1) + 's)', set: score });
-          toast('🏁 Lap finished in ' + r.lapT.toFixed(1) + 's without falling!');
-        }
-      } else toast('⛸️ Checkpoint ' + r.next + '/5');
-    }
   }
 
   // Snowman contest
@@ -1554,6 +1828,16 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
       if (!m || m.id === Coop.id) return;
       switch (m.a) {
         case 'fell': ny.remoteFalls.set(m.id, { at: performance.now() / 1000, c: m.c }); break;
+        case 'trick': if (ny.remoteTricks && typeof m.k === 'number' && TRICKS[m.k]) ny.remoteTricks.set(m.id, { k: m.k, at: performance.now() / 1000 }); break;
+        case 'xlf': {
+          if (m.on) ny.remoteLift.set(m.id, true);
+          else {
+            ny.remoteLift.delete(m.id);
+            const ch = ny.remoteLiftChairs.get(m.id); if (ch) ch.visible = false;
+            const rr = Coop.remotes.get(m.id); if (rr && rr.mesh) clearTubeSitPose(rr.mesh);
+          }
+          break;
+        }
         case 'xpk': case 'xth': case 'xld': case 'xgv': case 'xbn': case 'xsl': case 'xsr': case 'xsf': xPacket(m); break;
         case 'domino':
           if (m.to === Coop.id && ny.on) { if (startFall('domino', true)) toast('💥 Knocked down by a falling friend!'); }
@@ -1666,8 +1950,9 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
 
 
   // ================= BIG CHRISTMAS TREE + GIFTS, SLEDDING HILL (added later) =================
-  const XTREE = { x: 70, z: -8 };
-  const XFIRE = { x: 70, z: 0.5 };
+  const XTREE = { x: 112, z: -16 };          // v55: centre of the New Year town square (yolochny gorodok)
+  const XFIRE = { x: 130, z: 2 };            // v55: fire pit moved to a side corner of the square
+  const TREE_SCALE = 3.4;                    // v55: 3-4x taller town-square tree
   const XGIFT_COLS = [0xe03131, 0x2f9e44, 0x1c7ed6, 0xf59f00, 0xae3ec9, 0xf06595, 0x1098ad, 0xffd43b];
   const HILL = { x0: 64, x1: 86, top: -104, bot: -50, H: 9, lanes: 4, laneW: 4.2, lx0: 65.6 };
   const hillY = (z) => { const t = Math.max(0, Math.min(1, (HILL.bot - z) / (HILL.bot - HILL.top))); return t * HILL.H; };
@@ -1704,6 +1989,13 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
       W.platforms.push(gp); ny.xplats.push(gp);
       const gm = new THREE.Mesh(BOX, mat(0xe6d29b));
       gm.scale.set(30, 1.0, 136); gm.position.set(80, -0.53, -52); d.add(gm);
+      // v55: extend the ground east for the New Year town square (x 95..146, z -46..16)
+      const w2 = l2w(120.5, -15);
+      const gp2 = st.rot ? { x: w2.x, y: 0, z: w2.z, sx: 62, sy: 1, sz: 51, type: 'solid', nyHill: true }
+                         : { x: w2.x, y: 0, z: w2.z, sx: 51, sy: 1, sz: 62, type: 'solid', nyHill: true };
+      W.platforms.push(gp2); ny.xplats.push(gp2);
+      const gm2 = new THREE.Mesh(BOX, mat(0xe6d29b));
+      gm2.scale.set(51, 1.0, 62); gm2.position.set(120.5, -0.53, -15); d.add(gm2);
     }
     const addPlat = (lx, ly, lz, sx, sy, sz) => {
       const w = l2w(lx, lz);
@@ -1713,7 +2005,7 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     };
 
     // ---- BIG decorated Christmas tree ----
-    const tree = new THREE.Group(); tree.position.set(XTREE.x, 0, XTREE.z); d.add(tree); ny.xtree = tree;
+    const tree = new THREE.Group(); tree.position.set(XTREE.x, 0, XTREE.z); tree.scale.setScalar(TREE_SCALE); d.add(tree); ny.xtree = tree;
     box(tree, 0, 0, 0, 1.4, 2.2, 1.4, mat(0x6b4226));
     const greens = [0x1f7a3a, 0x238b41, 0x2aa34c, 0x31b856];
     for (let i = 0; i < 5; i++) {
@@ -1744,14 +2036,13 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     const skirt = new THREE.Mesh(new THREE.CylinderGeometry(6.2, 6.4, 0.08, 24), mat(0xf3f8ff));
     skirt.position.y = 0.04; tree.add(skirt);
     // sign
-    box(d, XTREE.x - 7.5, 0, XTREE.z + 1, 0.25, 2.2, 0.25, mat(0x6b4226));
-    box(d, XTREE.x - 7.5, 2.2, XTREE.z + 1, 0.2, 1.3, 4.2, mat(0x1f7a3a));
+
 
     // small gifts under the tree
     ny.xgifts = [];
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + 0.3;
-      const gx = XTREE.x + Math.cos(a) * 4.3, gz = XTREE.z + Math.sin(a) * 4.3;
+      const gx = XTREE.x + Math.cos(a) * 4.3 * TREE_SCALE * 0.8, gz = XTREE.z + Math.sin(a) * 4.3 * TREE_SCALE * 0.8;
       const m = xGiftMesh(XGIFT_COLS[i]); m.position.set(gx, 0.06, gz); m.rotation.y = a; d.add(m);
       ny.xgifts.push({ i, home: { x: gx, z: gz }, x: gx, z: gz, state: 'tree', mesh: m, holder: null, respawn: 0 });
     }
@@ -1772,6 +2063,117 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     const fl2 = new THREE.Mesh(new THREE.ConeGeometry(0.38, 1.0, 8), basic(0xffe066)); fl2.position.y = 1.05; fire.add(fl2);
     ny.xflame = [fl1, fl2];
     ny.xfireLight = new THREE.PointLight(0xffa040, 1.2, 12); ny.xfireLight.position.set(XFIRE.x, 1.6, XFIRE.z); d.add(ny.xfireLight);
+
+    // ================= NEW YEAR TOWN SQUARE (yolochny gorodok) =================
+    {
+      const SQ = { x0: 96, x1: 142, z0: -40, z1: 10 };
+      const sq = new THREE.Group(); d.add(sq); ny.square = sq;
+      // snow floor of the plaza
+      box(sq, (SQ.x0 + SQ.x1) / 2, 0.0, (SQ.z0 + SQ.z1) / 2, SQ.x1 - SQ.x0, 0.05, SQ.z1 - SQ.z0, mat(0xf1f7ff));
+      // wooden fence around, with a gap for the entrance arch on the west side (toward the village)
+      const fenceM = mat(0x8a5a30), postM = mat(0x6b4226);
+      const fence = (x, z, sx, sz) => {
+        box(sq, x, 0.35, z, sx, 0.12, sz, fenceM);
+        box(sq, x, 0.85, z, sx, 0.12, sz, fenceM);
+      };
+      fence((SQ.x0 + SQ.x1) / 2, SQ.z0, SQ.x1 - SQ.x0, 0.14);
+      fence((SQ.x0 + SQ.x1) / 2, SQ.z1, SQ.x1 - SQ.x0, 0.14);
+      fence(SQ.x1, (SQ.z0 + SQ.z1) / 2, 0.14, SQ.z1 - SQ.z0);
+      const gap = 7;
+      const segL = (SQ.z1 - SQ.z0 - gap) / 2;
+      fence(SQ.x0, SQ.z0 + segL / 2, 0.14, segL);
+      fence(SQ.x0, SQ.z1 - segL / 2, 0.14, segL);
+      for (let x = SQ.x0; x <= SQ.x1 + 0.01; x += 3.8) { box(sq, x, 0, SQ.z0, 0.28, 1.25, 0.28, postM); box(sq, x, 0, SQ.z1, 0.28, 1.25, 0.28, postM); }
+      for (let z = SQ.z0; z <= SQ.z1 + 0.01; z += 3.8) { box(sq, SQ.x1, 0, z, 0.28, 1.25, 0.28, postM); if (Math.abs(z - XTREE.z) > gap / 2) box(sq, SQ.x0, 0, z, 0.28, 1.25, 0.28, postM); }
+      // entrance arch "Happy New Year 2027"
+      const ax = SQ.x0;
+      for (const dz of [-gap / 2, gap / 2]) box(sq, ax, 0, XTREE.z + dz, 0.6, 5.2, 0.6, mat(0xd7263d));
+      box(sq, ax, 5.2, XTREE.z, 0.7, 1.5, gap + 0.8, mat(0xd7263d));
+      const archTex = makeTextTex(['С Новым 2027 годом!', 'Happy New Year 2027'], '#b71c2b', '#fff4c2', '#ffd23a', 768, 160);
+      for (const sxx of [-0.37, 0.37]) {
+        const t = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ map: archTex }));
+        t.scale.set(0.04, 1.3, gap + 0.6); t.position.set(ax + sxx, 5.95, XTREE.z); sq.add(t);
+      }
+      // garlands strung between posts around the square
+      const posts = [];
+      for (let x = SQ.x0; x <= SQ.x1 + 0.01; x += 7.6) posts.push([x, SQ.z0]);
+      const gp = [];
+      for (let x = SQ.x0; x <= SQ.x1 + 0.01; x += 7.6) { box(sq, x, 0, SQ.z0, 0.3, 4.6, 0.3, postM); gp.push([x, 4.5, SQ.z0]); }
+      garland(sq, gp, 0.6);
+      const gp2 = [];
+      for (let x = SQ.x0; x <= SQ.x1 + 0.01; x += 7.6) { box(sq, x, 0, SQ.z1, 0.3, 4.6, 0.3, postM); gp2.push([x, 4.5, SQ.z1]); }
+      garland(sq, gp2, 0.6);
+      // garlands from the tree top area to the corner posts
+      const topY = 15;
+      for (const [cxp, czp] of [[SQ.x0, SQ.z0], [SQ.x1, SQ.z0], [SQ.x0, SQ.z1], [SQ.x1, SQ.z1]]) {
+        garland(sq, [[XTREE.x, topY, XTREE.z], [cxp, 4.5, czp]], 1.2);
+      }
+
+      // market stalls / kiosks
+      const stall = (x, z, rot, title, col) => {
+        const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; sq.add(g);
+        box(g, 0, 0, 0, 4.2, 1.3, 2.6, mat(0x9b6a3c));
+        box(g, 0, 1.3, 0.9, 4.4, 0.12, 1.0, mat(0xc08a50));
+        for (const sx of [-1.9, 1.9]) { box(g, sx, 0, -1.1, 0.18, 3.4, 0.18, postM); box(g, sx, 0, 1.2, 0.18, 3.0, 0.18, postM); }
+        // striped roof
+        for (let i = 0; i < 6; i++) box(g, -1.9 + i * 0.76 + 0.38, 3.0, 0, 0.76, 0.18, 3.4, mat(i % 2 ? 0xffffff : col));
+        const sign = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ map: makeTextTex(title, '#fff8e1', '#7a1f1f', '#d7263d', 512, 128) }));
+        sign.scale.set(3.4, 0.8, 0.1); sign.position.set(0, 2.45, 1.32); g.add(sign);
+        // goods on the counter
+        for (let i = 0; i < 4; i++) box(g, -1.4 + i * 0.9, 1.42, 0.9, 0.45, 0.4, 0.45, mat([0x6b3e1d, 0xf06595, 0xffd43b, 0x4dabf7][i]));
+        garland(g, [[-2.1, 3.0, 1.7], [2.1, 3.0, 1.7]], 0.3);
+        return g;
+      };
+      stall(104, -33, 0, '☕ HOT COCOA', 0xd7263d);
+      stall(112, -35, 0, '🍬 SWEETS', 0x2f9e44);
+      stall(120, -33, 0, '🧸 TOYS', 0x1c7ed6);
+
+      // ice sculptures
+      const iceM = new THREE.MeshLambertMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0.82, emissive: 0x2a6a90, emissiveIntensity: 0.2 });
+      // ice Creeper
+      {
+        const g = new THREE.Group(); g.position.set(124, 1, 0); sq.add(g); void 0;
+        box(sq, 124, 0.05, -2, 3.2, 0.6, 3.2, mat(0xdff4ff));
+        const b = new THREE.Mesh(BOX, iceM); b.scale.set(1.3, 2.2, 0.8); b.position.set(124, 0.65 + 1.1 + 0.5, -2); sq.add(b);
+        const h = new THREE.Mesh(BOX, iceM); h.scale.set(1.4, 1.4, 1.4); h.position.set(124, 0.65 + 2.2 + 1.2, -2); sq.add(h);
+        for (const [sx, sz] of [[-0.35, 0.35], [0.35, 0.35], [-0.35, -0.35], [0.35, -0.35]]) { const l = new THREE.Mesh(BOX, iceM); l.scale.set(0.55, 0.6, 0.55); l.position.set(124 + sx, 0.95, -2 + sz); sq.add(l); }
+      }
+      // ice Steve
+      {
+        box(sq, 101, 0.05, 2, 3.0, 0.6, 3.0, mat(0xdff4ff));
+        const b = new THREE.Mesh(BOX, iceM); b.scale.set(1.1, 1.5, 0.6); b.position.set(101, 0.65 + 1.5 + 0.75, 2); sq.add(b);
+        const h = new THREE.Mesh(BOX, iceM); h.scale.set(1.0, 1.0, 1.0); h.position.set(101, 0.65 + 3.0 + 0.5, 2); sq.add(h);
+        for (const sx of [-0.3, 0.3]) { const l = new THREE.Mesh(BOX, iceM); l.scale.set(0.5, 1.5, 0.5); l.position.set(101 + sx, 0.65 + 0.75, 2); sq.add(l); }
+        for (const sx of [-0.8, 0.8]) { const a2 = new THREE.Mesh(BOX, iceM); a2.scale.set(0.45, 1.5, 0.45); a2.position.set(101 + sx, 0.65 + 1.5 + 0.75, 2); sq.add(a2); }
+      }
+
+      // small ice slide for kids
+      {
+        const sx0 = 133, sz0 = -30;
+        box(sq, sx0, 0, sz0 - 2.2, 2.4, 3.2, 1.6, mat(0xdff4ff)); // stairs block
+        const slide = new THREE.Mesh(BOX, iceM);
+        slide.scale.set(2.2, 0.25, 6.5);
+        slide.rotation.x = -Math.atan2(3.0, 6.0);
+        slide.position.set(sx0, 1.6, sz0 + 1.8);
+        sq.add(slide);
+        for (const s2 of [-1.15, 1.15]) {
+          const rail = new THREE.Mesh(BOX, mat(0xe3f6ff));
+          rail.scale.set(0.18, 0.45, 6.5); rail.rotation.x = slide.rotation.x;
+          rail.position.set(sx0 + s2, 1.85, sz0 + 1.8); sq.add(rail);
+        }
+        for (let i = 0; i < 4; i++) box(sq, sx0, 0, sz0 - 3.4 + i * 0.0, 2.2, 0.6 * (i + 1), 0.5, mat(0xd0eefc)), 0;
+      }
+
+      // benches
+      const bench = (x, z, rot) => {
+        const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; sq.add(g);
+        box(g, 0, 0.5, 0, 2.6, 0.14, 0.7, mat(0x9b6a3c));
+        box(g, 0, 0.64, -0.32, 2.6, 0.7, 0.12, mat(0x9b6a3c));
+        for (const sx of [-1.0, 1.0]) box(g, sx, 0, 0, 0.14, 0.5, 0.6, postM);
+      };
+      bench(104, -4, Math.PI / 2); bench(104, -28 + 6, Math.PI / 2);
+      bench(121, 4, Math.PI); bench(128, -8, -Math.PI / 2);
+    }
 
     // ---- sledding hill with 4 lanes ----
     const hill = new THREE.Group(); d.add(hill); ny.xhill = hill;
@@ -1850,7 +2252,7 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     box(hill, HILL.x1 - 0.3, HILL.H, HILL.top - 5.5, 0.3, 4, 0.3, mat(0x6b4226));
     box(hill, cx, HILL.H + 3.2, HILL.top - 5.5, width, 1.2, 0.2, mat(0xd7263d));
 
-    ny.sled = null; ny.xlift = null; ny.sledRace = null; ny.sledTimes = []; ny.remoteRide = new Map();
+    ny.sled = null; ny.xlift = null; ny.sledRace = null; ny.sledTimes = []; ny.remoteRide = new Map(); ny.remoteLift = new Map(); ny.remoteLiftChairs = new Map();
     ny.sledBest = null;
   }
 
@@ -1923,7 +2325,7 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
       g.state = 'held'; g.holder = t.id;
     } else if (!coopOn()) {
       toast('🎁 Snowman Pal takes the gift: Thank you! 🎁');
-      const gg = xPlaceHeld('ground', XTREE.x, XTREE.z + 5.5);
+      const gg = xPlaceHeld('ground', XTREE.x, XTREE.z + 5.5 * TREE_SCALE * 0.8);
       gg.respawn = 6;
     } else { toast('🎁 Walk closer to a friend to give the gift.'); return false; }
     sfx('coin');
@@ -2066,10 +2468,32 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     tb.mesh.position.set(tb.home.x, tb.home.y, tb.home.z); tb.mesh.rotation.set(0, 0, 0);
     placeLocal(s.x + 0.0, 0.05, Math.min(HILL.bot + 4, s.z + 2));
   }
+  // ---- chairlift (v55): a real ski chair that carries the player (sitting) + their tube ----
+  const LIFT_X = HILL.x1 + 1.6;
+  const LIFT_SEAT = 2.55;          // chair seat height above the slope surface
+  function makeRideChair() {
+    const c = new THREE.Group();
+    box(c, 0, LIFT_SEAT - 0.08, 0, 1.5, 0.14, 0.9, mat(0xe03131));
+    box(c, 0, LIFT_SEAT + 0.45, -0.45, 1.5, 0.95, 0.1, mat(0xe03131));
+    for (const sx of [-0.78, 0.78]) box(c, sx, LIFT_SEAT + 0.25, 0, 0.08, 0.08, 0.9, mat(0x8d1b1b));
+    box(c, 0, LIFT_SEAT + 0.2, 0.42, 1.5, 0.07, 0.07, mat(0xcccccc)); // safety bar
+    box(c, 0, (LIFT_SEAT + 4.3) / 2 + 0.4, -0.45, 0.08, 4.3 - LIFT_SEAT + 0.2, 0.08, mat(0x333333));
+    box(c, 0, 4.25, -0.45, 0.3, 0.18, 0.3, mat(0x222222)); // grip on cable
+    // tube carried under the chair
+    const tb = tubeMesh(0x2f9e44); tb.position.set(0, LIFT_SEAT - 0.95, 0.1); tb.scale.setScalar(0.8); c.add(tb);
+    box(c, 0, LIFT_SEAT - 0.5, 0.1, 0.06, 0.8, 0.06, mat(0x333333));
+    c.userData.tube = tb;
+    return c;
+  }
+  const liftZ = (k) => (HILL.bot + 3) + (HILL.top - 3 - (HILL.bot + 3)) * k;
   function liftUp() {
     if (ny.xlift || ny.sled) return;
     ny.xlift = { t: 0, dur: 7 };
-    toast('🚡 Lift to the top!');
+    ny.liftRide = true;
+    if (!ny.rideChair) { ny.rideChair = makeRideChair(); ny.decor.add(ny.rideChair); }
+    ny.rideChair.visible = true;
+    toast('🚡 Chairlift to the top! Sit back and enjoy the ride.');
+    send({ t: 'nyr', a: 'xlf', on: 1 });
   }
   function sledRaceStart(remote) {
     ny.sledRace = { phase: 'count', t: 3 };
@@ -2109,15 +2533,41 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
       const L = ny.xlift;
       L.t += dt;
       const k = Math.min(1, L.t / L.dur);
-      const z = (HILL.bot + 3) + (HILL.top - 3 - (HILL.bot + 3)) * k;
-      placeLocal(HILL.x1 - 0.9, hillY(z) + 0.1, z);
-      if (k >= 1) { ny.xlift = null; placeLocal(laneX(1) + 2, HILL.H, HILL.top - 3); toast('🚡 You are at the top!'); }
+      const z = liftZ(k);
+      const surf = hillY(z);
+      // sit on the chair: root at the chair seat (the sit pose folds the legs)
+      placeLocal(LIFT_X, surf + LIFT_SEAT, z + 0.02);
+      G.vy = 0;
+      G.facing = st.rot ? Math.PI / 2 : Math.PI; // face uphill (-z local)
+      if (ny.rideChair) ny.rideChair.position.set(LIFT_X, surf, z);
+      if (k >= 1) {
+        ny.xlift = null; ny.liftRide = false;
+        if (ny.rideChair) ny.rideChair.visible = false;
+        const pm = M.playerMesh && M.playerMesh();
+        if (pm) clearTubeSitPose(pm);
+        placeLocal(laneX(1) + 2, HILL.H, HILL.top - 3);
+        toast('🚡 You are at the top!');
+        send({ t: 'nyr', a: 'xlf', on: 0 });
+      }
+    }
+    // remote riders on the chairlift: chair follows the remote player, who is drawn sitting
+    if (ny.remoteLift && ny.remoteLift.size && Coop && Coop.remotes) {
+      for (const id of [...ny.remoteLift.keys()]) {
+        const r = Coop.remotes.get(id);
+        let ch = ny.remoteLiftChairs.get(id);
+        if (!r) { if (ch) ch.visible = false; continue; }
+        if (!ch) { ch = makeRideChair(); ny.decor.add(ch); ny.remoteLiftChairs.set(id, ch); }
+        const lp = w2l(r.root.position.x, r.root.position.z);
+        ch.visible = true;
+        ch.position.set(lp.x, r.root.position.y - LIFT_SEAT, lp.z);
+      }
     }
     if (ny.xliftChair) {
+      // empty chairs keep circulating on the cable
       const tt = (performance.now() / 4000) % 2;
       const k = tt < 1 ? tt : 2 - tt;
       const z = (HILL.bot + 2) + (HILL.top - 2 - (HILL.bot + 2)) * k;
-      ny.xliftChair.position.set(HILL.x1 + 1.6, hillY(z) + 4.3, z);
+      ny.xliftChair.position.set(LIFT_X, hillY(z) + 4.3, z);
     }
     if (ny.sledRace) {
       const R = ny.sledRace;

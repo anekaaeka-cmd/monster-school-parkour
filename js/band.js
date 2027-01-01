@@ -515,6 +515,7 @@ export function initBand(M, Coop) {
     '#bandSongPick .bsp-item.on{background:linear-gradient(180deg,#9dff7a,#3fbf4a);color:#062b12;border-color:#111}',
     '#bandSongPick .bsp-item i{font-style:normal;font-size:9px;opacity:.85;margin-left:auto}',
     '@media (max-height:430px){#bandSongPick .bsp-item{padding:5px 7px;font-size:11px}}',
+    '@media (orientation:landscape) and (max-height:520px){#emoteBar.in-touch .band-title{font-size:11px;padding:2px 2px 0;margin-top:1px}#emoteBar.in-touch .em-btn.band{padding:3px 2px}#emoteBar.in-touch .em-btn.band span{font-size:16px}#emoteBar.in-touch .em-btn.band small{font-size:10px}#emoteBar.in-touch .em-btn.band i{font-size:8px}}',
     '#bandRole{position:fixed;z-index:25;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 96px);display:none;padding:4px 12px;border-radius:10px;background:rgba(20,10,40,.7);color:#fff;font-weight:900;font-size:13px;pointer-events:none;white-space:nowrap}'
   ].join('\n');
   document.head.appendChild(st);
@@ -684,7 +685,8 @@ export function initBand(M, Coop) {
     const ch = [];
     ch.push(
       ['m.rx', mesh.rotation, 'x'], ['m.ry', mesh.rotation, 'y'], ['m.rz', mesh.rotation, 'z'],
-      ['m.px', mesh.position, 'x'], ['m.py', mesh.position, 'y']
+      ['m.px', mesh.position, 'x'], ['m.py', mesh.position, 'y'],
+      ['m.sx', mesh.scale, 'x'], ['m.sy', mesh.scale, 'y'], ['m.sz', mesh.scale, 'z']
     );
     if (p.head && p.head !== mesh) ch.push(['h.rx', p.head.rotation, 'x'], ['h.ry', p.head.rotation, 'y'], ['h.rz', p.head.rotation, 'z']);
     (p.arms || []).forEach((a, i) => ch.push(['a' + i + '.rx', a.rotation, 'x'], ['a' + i + '.ry', a.rotation, 'y'], ['a' + i + '.rz', a.rotation, 'z']));
@@ -698,24 +700,88 @@ export function initBand(M, Coop) {
     return o;
   }
 
-  // Organic, grounded band groove pose for a role at band time t (seconds), matching the song BPM.
+  /* ---- v55: per-character styles + per-player individuality ---- */
+  // Every band member gets: the role's instrument motion (singer / guitar / drums / keys),
+  // plus its character's own dance style, plus personal variations seeded by the player id
+  // (phase offset, tempo +-8%, amplitude, style tweaks) and occasional flourishes every few bars.
+  // Everything is a pure function of (player id, band time, song), so every client in the room
+  // shows the same motion for the same player without any extra packets.
+  function hashStr(str) {
+    let h = 2166136261 >>> 0;
+    str = String(str == null ? '' : str);
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995) >>> 0; h ^= h >>> 15;
+    return h >>> 0;
+  }
+  function rnd01(seed, k) { // deterministic 0..1 from seed + small integer k
+    let h = (seed ^ Math.imul(k + 1, 0x9e3779b1)) >>> 0;
+    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+  const personalityCache = new Map();
+  function personality(id) {
+    const key = String(id == null ? 'local' : id);
+    let P = personalityCache.get(key);
+    if (P) return P;
+    const seed = hashStr(key);
+    P = {
+      seed,
+      phase: rnd01(seed, 1) * Math.PI * 2,          // personal phase offset
+      tempo: 0.92 + rnd01(seed, 2) * 0.16,          // 0.92 .. 1.08
+      amp: 0.85 + rnd01(seed, 3) * 0.35,            // 0.85 .. 1.20
+      v1: rnd01(seed, 4), v2: rnd01(seed, 5), v3: rnd01(seed, 6),
+      dir: rnd01(seed, 7) < 0.5 ? -1 : 1,           // mirrored moves for some players
+      flBias: Math.floor(rnd01(seed, 8) * 5)
+    };
+    personalityCache.set(key, P);
+    return P;
+  }
+  const FLOURISH_NAMES = ['spin', 'jump', 'guitar raise', 'drum fill', 'mic point'];
+  // Flourishes: one slot every 4 bars (16 beats). Each player may do one flourish per slot,
+  // at a personal moment inside the slot, lasting ~1.6 beats. Deterministic from seed + song time.
+  function flourishAt(P, beat, role) {
+    const SLOT = 16;
+    const slot = Math.floor(beat / SLOT);
+    const u = beat - slot * SLOT;
+    if (slot < 0) return { kind: -1, env: 0, prog: 0, name: '' };
+    if (rnd01(P.seed, 100 + slot * 7) > 0.7) return { kind: -1, env: 0, prog: 0, name: '' };
+    const start = 2 + rnd01(P.seed, 200 + slot * 7) * 10;   // 2 .. 12 beats into the slot
+    const dur = 1.6;
+    if (u < start || u > start + dur) return { kind: -1, env: 0, prog: 0, name: '' };
+    const prog = (u - start) / dur;
+    const env = Math.sin(Math.PI * prog);                   // smooth 0 -> 1 -> 0
+    let kind = (P.flBias + slot + Math.floor(rnd01(P.seed, 300 + slot * 7) * 3)) % 5;
+    // role-specific flourishes only make sense for that role; otherwise spin or jump
+    if ((kind === 2 && role !== 2) || (kind === 3 && role !== 3) || (kind === 1 && role === 1 && false)) kind = (kind + slot) % 2;
+    if (kind === 4 && role !== 1) kind = (slot % 2);
+    return { kind, env: env * env * (3 - 2 * env) > 0 ? env : 0, prog, name: FLOURISH_NAMES[kind] };
+  }
+
+  // Organic band groove pose for a role at band time t (seconds), matching the song BPM,
+  // with the character style and the player's personality layered on top.
   // Feet stay planted on the ground/platform: knee bounce dips DOWN instead of lifting into the air!
-  function targetPose(mesh, role, t, base, songN) {
+  function targetPose(mesh, role, t, base, songN, pid) {
     const p = (mesh.userData && mesh.userData.parts) || {};
     const name = (mesh.userData && mesh.userData.name) || '';
     const isGhast = name === 'Ghast';
     const isSlime = name === 'Slime';
+    const isCreeper = name === 'Creeper';
     const o = Object.assign({}, base);
     const arms = (p.arms || []).length, legs = (p.legs || []).length, tent = (p.tentacles || []).length;
     const bpm = songBpm(songN || DEFAULT_SONG);
-    const beat = t * (bpm / 60);             // exact song tempo
+    const P = personality(pid);
+    const beatRaw = t * (bpm / 60);
+    const beat = beatRaw * P.tempo + P.phase / (Math.PI * 2);   // personal tempo + phase
     const TAU = Math.PI * 2;
     const w1 = beat * Math.PI;               // half-beat sway cycle (L -> R over 2 beats)
     const w2 = beat * TAU;                   // 1-beat bounce cycle
+    const A = P.amp;
 
     // Phase-offset body groove: hips lead -> torso twists -> head follows through -> arms phrase smoothly
-    const hipSway = Math.sin(w1);
-    const torsoTwist = Math.sin(w1 - 0.35);
+    const hipSway = Math.sin(w1) * P.dir;
+    const torsoTwist = Math.sin(w1 - 0.35) * P.dir;
     const kneeDip = 0.5 - 0.5 * Math.cos(w2);            // smooth 0..1 dip on every beat
     const headNod = Math.sin(w2 - 0.65) + 0.2 * Math.sin(w2 * 2 - 1.1);
     const headTilt = Math.sin(w1 - 0.55);
@@ -723,16 +789,19 @@ export function initBand(M, Coop) {
     const setArm = (i, rx, ry, rz) => {
       if (i < arms) { o['a' + i + '.rx'] = rx; o['a' + i + '.ry'] = ry; o['a' + i + '.rz'] = rz; }
     };
+    const addArm = (i, rx, ry, rz) => {
+      if (i < arms) { o['a' + i + '.rx'] = (o['a' + i + '.rx'] || 0) + rx; o['a' + i + '.ry'] = (o['a' + i + '.ry'] || 0) + ry; o['a' + i + '.rz'] = (o['a' + i + '.rz'] || 0) + rz; }
+    };
     const headOk = p.head && p.head !== mesh;
 
     // Grounded base: NEVER lift non-Ghast characters above y=0; dip slightly into knees on the beat
     const basePy = isGhast ? (base['m.py'] || 0) : 0;
     const dipAmt = isGhast ? -Math.sin(w2) * 0.06 : (isSlime ? -kneeDip * 0.04 : -kneeDip * 0.068);
     o['m.py'] = basePy + dipAmt;
-    o['m.px'] = hipSway * 0.055;
+    o['m.px'] = hipSway * 0.055 * A;
     o['m.rx'] = 0.03 + kneeDip * 0.055;
     o['m.ry'] = torsoTwist * 0.13;
-    o['m.rz'] = hipSway * 0.065;
+    o['m.rz'] = hipSway * 0.065 * A;
 
     if (headOk) {
       o['h.rx'] = 0.04 + headNod * 0.13;
@@ -743,7 +812,7 @@ export function initBand(M, Coop) {
     if (role === 1) {
       // Singer: holds mic near mouth with expressive sway, free arm gestures smoothly, passionate body groove
       o['m.ry'] = torsoTwist * 0.17;
-      o['m.rz'] = hipSway * 0.08;
+      o['m.rz'] = hipSway * 0.08 * A;
       if (headOk) {
         o['h.rx'] = 0.07 + headNod * 0.16;
         o['h.ry'] = Math.sin(w1 * 0.5 - 0.3) * 0.22;
@@ -758,7 +827,7 @@ export function initBand(M, Coop) {
       const strum = Math.sin(w2 * 2 - 0.2) + 0.28 * Math.sin(w2 * 4 - 0.6);
       o['m.rx'] = 0.06 + kneeDip * 0.07;
       o['m.ry'] = -0.12 + torsoTwist * 0.15;
-      o['m.rz'] = hipSway * 0.085;
+      o['m.rz'] = hipSway * 0.085 * A;
       if (headOk) {
         o['h.rx'] = 0.08 + headNod * 0.17;
         o['h.ry'] = 0.1 + Math.sin(w1 - 0.5) * 0.15;
@@ -774,7 +843,7 @@ export function initBand(M, Coop) {
       const strokeR = 0.5 - 0.42 * Math.sin(w2 - 0.2) + 0.14 * Math.sin(w2 * 2 - 0.6);
       o['m.rx'] = 0.08 + kneeDip * 0.08;
       o['m.ry'] = Math.sin(w2 - 0.3) * 0.14;
-      o['m.rz'] = hipSway * 0.055;
+      o['m.rz'] = hipSway * 0.055 * A;
       if (headOk) {
         o['h.rx'] = 0.1 + headNod * 0.18;
         o['h.rz'] = Math.sin(w2 - 0.5) * 0.08;
@@ -788,7 +857,7 @@ export function initBand(M, Coop) {
       const pressR = Math.cos(w2 * 2 - 0.2) * 0.16 - Math.sin(w2 - 0.5) * 0.08;
       o['m.rx'] = 0.05 + kneeDip * 0.05;
       o['m.ry'] = glide * 0.14;
-      o['m.rz'] = hipSway * 0.07;
+      o['m.rz'] = hipSway * 0.07 * A;
       if (headOk) {
         o['h.rx'] = 0.09 + headNod * 0.14;
         o['h.ry'] = glide * 0.16;
@@ -818,17 +887,176 @@ export function initBand(M, Coop) {
         o['l' + i + '.rz'] = hipSway * 0.06;
       }
     }
+
+    /* ---------- character dance style (layered on the role) ---------- */
+    const v1 = P.v1, v2 = P.v2;
+    let hop = 0; // small upward hops that always land back on the floor (mesh y, root stays grounded)
+    if (name === 'Wither Skeleton') {
+      // cool, tall sway, lean back
+      o['m.rx'] -= 0.16 + v1 * 0.06;
+      o['m.rz'] = hipSway * (0.15 + v2 * 0.05) * A;
+      o['m.px'] = hipSway * 0.11 * A;
+      o['m.ry'] += Math.sin(w1 * 0.5) * 0.12;
+      o['m.py'] = basePy - kneeDip * 0.03;
+      if (headOk) { o['h.rx'] -= 0.1; o['h.rz'] = headTilt * 0.2 * P.dir; o['h.ry'] += Math.sin(w1 - 1.0) * 0.12; }
+      if (role !== 3) { addArm(0, 0, 0, -0.12 * Math.sin(w1)); addArm(1, 0, 0, 0.12 * Math.sin(w1)); }
+    } else if (name === 'Skeleton') {
+      // head-bang + bony, jerky-but-smooth bounce (sharp peaks, still continuous)
+      const bang = Math.sin(w2 - 0.3);
+      const sharp = Math.sign(bang) * Math.pow(Math.abs(bang), 0.55);
+      if (headOk) { o['h.rx'] = 0.05 + sharp * (0.42 + v1 * 0.12); o['h.rz'] = Math.sin(w2 * 0.5) * 0.08; }
+      const jb = Math.pow(kneeDip, 1.6);
+      o['m.py'] = basePy - jb * 0.11 * A;
+      o['m.rx'] += jb * 0.1;
+      o['m.rz'] = Math.sin(w1 + v2) * 0.05;
+      if (legs === 2) { o['l0.rx'] = -jb * 0.3; o['l1.rx'] = -jb * 0.3; }
+      if (role === 1) addArm(0, -sharp * 0.3, 0, 0);
+    } else if (isCreeper) {
+      // hops on its 4 legs, whole-body bob (no arms)
+      const h = Math.pow(Math.max(0, Math.sin(w2 + v1 * 0.8)), 1.5);
+      hop = h * (0.2 + v2 * 0.08) * A;
+      o['m.py'] = hop - (1 - h) * 0.03;
+      o['m.rx'] = -h * 0.08 + (1 - h) * 0.05;
+      o['m.rz'] = hipSway * 0.07;
+      o['m.ry'] = torsoTwist * 0.18;
+      for (let i = 0; i < legs; i++) {
+        o['l' + i + '.rx'] = Math.sin(w2 + (i % 2 ? Math.PI : 0)) * 0.3 * (1 - h * 0.5);
+        o['l' + i + '.rz'] = (i % 2 ? 1 : -1) * h * 0.18;
+      }
+    } else if (name === 'Enderman') {
+      // slow, elegant, long-arm wave, slight float-step
+      const slow = beat * Math.PI * 0.5;          // half speed
+      const sw = Math.sin(slow) * P.dir;
+      o['m.rz'] = sw * 0.07 * A;
+      o['m.px'] = sw * 0.06;
+      o['m.ry'] = Math.sin(slow - 0.4) * 0.16;
+      o['m.rx'] = -0.02;
+      const step = 0.5 - 0.5 * Math.cos(beat * Math.PI);   // one gentle step every 2 beats
+      hop = step * 0.07 * A;
+      o['m.py'] = hop;
+      if (headOk) { o['h.rz'] = sw * 0.16; o['h.ry'] = Math.sin(slow - 0.8) * 0.2; o['h.rx'] = -0.04 + Math.sin(slow * 2) * 0.05; }
+      // long arms: the free arm(s) draw slow waves; instrument arms keep their role motion with a soft sway
+      const wave = Math.sin(slow * 2 - 0.6);
+      if (role === 1) { addArm(0, wave * 0.35, 0, -0.35 + Math.cos(slow * 2) * 0.3); addArm(1, 0, 0, wave * 0.08); }
+      else if (role === 3) { addArm(0, 0, 0, -0.1 + wave * 0.1); addArm(1, 0, 0, 0.1 - wave * 0.1); }
+      else { addArm(0, wave * 0.12, 0, -0.18 + Math.cos(slow * 2) * 0.14); addArm(1, -wave * 0.1, 0, 0.18 + Math.cos(slow * 2 + 1) * 0.12); }
+      if (legs === 2) { o['l0.rx'] = -step * 0.12 + sw * 0.06; o['l1.rx'] = -step * 0.12 - sw * 0.06; }
+    } else if (isGhast) {
+      // floating bob with a tentacle wave
+      o['m.py'] = basePy + Math.sin(w2 * 0.5 + v1 * 2) * 0.16 * A;
+      o['m.rz'] = Math.sin(w1 * 0.5) * 0.12 * P.dir;
+      o['m.ry'] = Math.sin(w1 * 0.5 - 0.5) * 0.2;
+      o['m.rx'] = Math.sin(w2 * 0.5 - 0.7) * 0.08;
+      for (let i = 0; i < tent; i++) {
+        o['t' + i + '.rx'] = Math.sin(w2 * 0.75 - i * 0.7) * 0.55;
+        o['t' + i + '.rz'] = Math.cos(w1 - i * 0.5 + v2) * 0.38;
+      }
+    } else if (isSlime) {
+      // squash-and-stretch bounce
+      const sq = Math.sin(w2 + v1 * 0.5);          // -1 squashed .. +1 stretched
+      const st = Math.max(0, sq), cq = Math.max(0, -sq);
+      o['m.sy'] = (base['m.sy'] || 1) * (1 + st * 0.28 * A - cq * 0.3 * A);
+      o['m.sx'] = (base['m.sx'] || 1) * (1 - st * 0.14 * A + cq * 0.2 * A);
+      o['m.sz'] = (base['m.sz'] || 1) * (1 - st * 0.14 * A + cq * 0.2 * A);
+      hop = st * st * 0.16 * A;
+      o['m.py'] = hop;
+      o['m.rz'] = hipSway * 0.1;
+      o['m.ry'] = torsoTwist * 0.2;
+    } else if (name === 'Zombie') {
+      // stiff arms-forward shuffle
+      const sh = Math.sin(w1);
+      o['m.rx'] = 0.1 + kneeDip * 0.03;
+      o['m.rz'] = sh * 0.04;
+      o['m.px'] = sh * 0.09 * A;
+      o['m.ry'] = sh * 0.05;
+      if (headOk) { o['h.rx'] = 0.12 + Math.sin(w1 - 0.5) * 0.05; o['h.rz'] = sh * 0.06; o['h.ry'] = 0; }
+      // arms stay stretched forward, stiff, small bob only
+      const stiff = 0.55;
+      if (role === 1) { addArm(0, (-1.5 - (o['a0.rx'] || 0)) * stiff, 0, 0.55); }
+      else { for (let i = 0; i < arms; i++) { o['a' + i + '.rx'] = (o['a' + i + '.rx'] || 0) * 0.6 - 1.45 * 0.4 + Math.sin(w2) * 0.04; } }
+      if (role !== 1 && arms) { o['a0.rz'] = (o['a0.rz'] || 0) * 0.5 - 0.08; o['a1.rz'] = (o['a1.rz'] || 0) * 0.5 + 0.08; }
+      if (legs === 2) { o['l0.rx'] = sh * 0.22 - 0.05; o['l1.rx'] = -sh * 0.22 - 0.05; o['l0.rz'] = -0.04; o['l1.rz'] = 0.04; }
+      o['m.py'] = basePy - kneeDip * 0.025;
+    } else if (name === 'Zombie Pigman') {
+      // side-step stomp
+      const side = Math.sin(w1) * P.dir;                  // left ... right every 2 beats
+      const stompL = Math.pow(Math.max(0, Math.sin(w2)), 3), stompR = Math.pow(Math.max(0, -Math.sin(w2)), 3);
+      o['m.px'] = side * 0.17 * A;
+      o['m.rz'] = -side * 0.1;
+      o['m.py'] = basePy - (stompL + stompR) * 0.07 * A;
+      o['m.ry'] = side * 0.1;
+      if (headOk) { o['h.rz'] = -side * 0.12; }
+      if (legs === 2) {
+        o['l0.rz'] = -0.08 - Math.max(0, side) * 0.3; o['l1.rz'] = 0.08 + Math.max(0, -side) * 0.3;
+        o['l0.rx'] = -stompL * 0.35; o['l1.rx'] = -stompR * 0.35;
+      }
+      if (role !== 3) { addArm(0, 0, 0, -Math.max(0, side) * 0.3); addArm(1, 0, 0, Math.max(0, -side) * 0.3); }
+    } else if (name === 'Herobrine') {
+      // confident strut with head tilts
+      const strut = Math.sin(w1) * P.dir;
+      o['m.rx'] = -0.06 + kneeDip * 0.04;
+      o['m.ry'] = strut * 0.26;
+      o['m.rz'] = strut * 0.05;
+      o['m.px'] = strut * 0.07 * A;
+      o['m.py'] = basePy - Math.pow(kneeDip, 0.8) * 0.05;
+      if (headOk) {
+        const tilt = Math.sin(w1 * 0.5 + v1 * 3);
+        o['h.rz'] = Math.sign(tilt) * Math.pow(Math.abs(tilt), 0.6) * 0.3;
+        o['h.ry'] = -strut * 0.2; o['h.rx'] = -0.06;
+      }
+      if (legs === 2) { o['l0.rx'] = strut * 0.2 - kneeDip * 0.1; o['l1.rx'] = -strut * 0.2 - kneeDip * 0.1; }
+      if (role === 1) addArm(0, 0, 0, -0.2 + strut * 0.2);
+    }
+
+    // personal style variation: small extra lean / twist unique to each player
+    o['m.rz'] += (v1 - 0.5) * 0.06;
+    o['m.ry'] += (v2 - 0.5) * 0.1;
+    if (headOk) o['h.rz'] += (P.v3 - 0.5) * 0.08;
+
+    /* ---------- occasional flourishes (deterministic per player + song time) ---------- */
+    const F = flourishAt(P, beatRaw, role);
+    let spin = 0;
+    if (F.kind >= 0) {
+      const e = F.env;
+      if (F.kind === 0) {            // spin: full turn, applied after smoothing (see drivePose)
+        spin = TAU * smooth01(F.prog) * P.dir;
+      } else if (F.kind === 1) {     // jump (small hop, lands back)
+        if (!isGhast) hop += Math.sin(Math.PI * F.prog) * 0.32;
+        else o['m.py'] += e * 0.25;
+        if (legs === 2) { o['l0.rx'] -= e * 0.5; o['l1.rx'] -= e * 0.5; }
+        if (isSlime) { o['m.sy'] = (o['m.sy'] || base['m.sy'] || 1) * (1 + e * 0.2); }
+      } else if (F.kind === 2) {     // guitar raise
+        o['m.rx'] -= e * 0.18;
+        addArm(0, -e * 0.9, 0, -e * 0.3); addArm(1, -e * 0.9, 0, e * 0.3);
+        if (headOk) o['h.rx'] -= e * 0.2;
+      } else if (F.kind === 3) {     // drum fill pose: arms up high, fast alternating
+        const fill = Math.sin(beatRaw * TAU * 3);
+        setArm(0, -2.3 - fill * 0.35 * e, 0.1, -0.3);
+        setArm(1, -2.3 + fill * 0.35 * e, -0.1, 0.3);
+        o['m.rx'] -= e * 0.1;
+        if (headOk) o['h.rx'] -= e * 0.15;
+        for (let i = 0; i < tent; i++) o['t' + i + '.rx'] -= e * 0.6;
+      } else if (F.kind === 4) {     // mic point: free arm points out to the crowd
+        setArm(0, -1.55 * e + (o['a0.rx'] || 0) * (1 - e), (o['a0.ry'] || 0) * (1 - e), -0.1);
+        o['m.ry'] += e * 0.15 * P.dir;
+        if (headOk) o['h.ry'] += e * 0.2 * P.dir;
+      }
+    }
+    if (hop > 0 && !isGhast) o['m.py'] = Math.max(o['m.py'], 0) + hop;
+    if (!isGhast && o['m.py'] < -0.2) o['m.py'] = -0.2;
+    o.__spin = spin;
+    o.__fl = F.kind >= 0 ? F.name : '';
     return o;
   }
 
   // Drives one character: active = currently in a band. Returns false when fully blended out.
-  function drivePose(key, mesh, role, el, active, songN) {
+  function drivePose(key, mesh, role, el, active, songN, pid) {
     const tn = now();
     let S = poseSm.get(key);
     if (S && S.mesh !== mesh) { poseSm.delete(key); S = null; }
     if (!S) {
       if (!active) return false;
-      S = { mesh, role, cur: readPose(mesh), w: 0, tw: 0, last: tn, active: true, el, props: 0, songN: songN || DEFAULT_SONG };
+      S = { mesh, role, cur: readPose(mesh), w: 0, tw: 0, last: tn, active: true, el, props: 0, songN: songN || DEFAULT_SONG, pid: pid || key };
       poseSm.set(key, S);
     }
     let dt = (tn - S.last) / 1000; S.last = tn;
@@ -841,17 +1069,19 @@ export function initBand(M, Coop) {
     S.tw = Math.max(0, Math.min(1, S.tw + (active ? dt / BLEND_IN : -dt / BLEND_OUT)));
     S.w = smooth01(S.tw);
     const base = readPose(mesh); // what the game's own animation set this frame
-    const tgt = targetPose(mesh, S.role, Math.max(0, S.el), base, S.songN);
+    const tgt = targetPose(mesh, S.role, Math.max(0, S.el), base, S.songN, S.pid);
+    S.fl = tgt.__fl || '';
     const k = 1 - Math.exp(-LERP_RATE * dt);
     const chans = poseChannels(mesh);
     for (const [n, obj, ax] of chans) {
       if (!(n in S.cur)) S.cur[n] = base[n];
       const tv = (n in tgt) ? tgt[n] : base[n];
-      const isPos = n.endsWith('.py') || n.endsWith('.px');
+      const isPos = n.endsWith('.py') || n.endsWith('.px') || n.includes('.s');
       S.cur[n] = isPos ? S.cur[n] + (tv - S.cur[n]) * k : lerpAngle(S.cur[n], tv, k);
       const goal = base[n] + (S.cur[n] - base[n]) * S.w;
       obj[ax] = isPos ? goal : lerpAngle(base[n], S.cur[n], S.w);
     }
+    if (tgt.__spin) mesh.rotation.y += tgt.__spin * S.w; // spin flourish (full turn, not angle-lerped)
     const bpm = songBpm(S.songN || DEFAULT_SONG);
     updateProps(key, mesh, S.role, Math.max(0, S.el) * (bpm / 60), S.w);
     if (!active && S.tw <= 0) {
@@ -951,7 +1181,7 @@ export function initBand(M, Coop) {
     if (G.state !== 'playing' && G.state !== 'paused') return;
     const pm = M.playerMesh && M.playerMesh();
     const curSong = mySong();
-    if (B.me && pm) drivePose('me', pm, B.me.role, Math.max(0, bandElapsed(B.me)), true, curSong);
+    if (B.me && pm) drivePose('me', pm, B.me.role, Math.max(0, bandElapsed(B.me)), true, curSong, myId());
     else if (poseSm.has('me')) { const S = poseSm.get('me'); drivePose('me', S.mesh, S.role, S.el, false, S.songN); }
     else if (B.props.has('me')) removePropsFor('me');
     remotes().forEach((r, id) => {
@@ -963,7 +1193,7 @@ export function initBand(M, Coop) {
         if (r.bd === id && typeof r.bandBe === 'number') el = r.bandBe + (now() - (r.bandAt || now())) / 1000;
         const L = B.leaders.get(r.bd);
         const rSong = (L && okSong(L.song)) ? L.song : curSong;
-        drivePose(key, r.mesh, r.br, Math.max(0, el), true, rSong);
+        drivePose(key, r.mesh, r.br, Math.max(0, el), true, rSong, id);
         r._bandPosed = true;
       } else if (poseSm.has(key)) {
         const S = poseSm.get(key);
@@ -1109,4 +1339,6 @@ export function initBand(M, Coop) {
   };
   B.SONGS = SONGS;
   B.poseSm = poseSm;
+  B.personality = personality;
+  B.targetPose = targetPose;
 }

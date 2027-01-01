@@ -421,7 +421,11 @@ export function createMarsBunkerSystem(M, Coop, ctx, marsBot) {
   position:fixed;right:14px;bottom:146px;z-index:26;
   display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px;max-width:340px;
 }
-#bunkerBar.in-touch{bottom:auto;top:56px;right:12px;}
+/* v55: sit just below the top HUD row so STORM no longer covers HACK BOT */
+#bunkerBar.in-touch{bottom:auto;top:62px;right:12px;}
+@media (orientation: portrait){
+  #bunkerBar.in-touch{top:104px;}
+}
 #bunkerBar.hidden{display:none !important;}
 .bk-btn{
   padding:8px 12px;border-radius:13px;border:2px solid rgba(255,255,255,.35);

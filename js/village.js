@@ -1515,7 +1515,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
 
   function sendRest(pose, s) {
     if (Coop && Coop.active && Coop.send) {
-      try { Coop.send({ t: 'vrest', id: Coop.id, p: pose || '', x: s ? s.x : 0, z: s ? s.z : 0, y: s ? s.y : 0, f: s ? s.face : 0 }); } catch (e) {}
+      try { Coop.send({ t: 'vrest', id: Coop.id, p: pose || '', x: s ? s.x : 0, z: s ? s.z : 0, y: s ? s.y : 0, f: s ? s.face : 0, top: s ? seatTopOf(s) : 0, fl: s ? restFloorOf(s) : 0 }); } catch (e) {}
     }
   }
 
@@ -1569,80 +1569,186 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     rest.zzz = [];
   }
 
-  // Apply a pose to a character mesh. Returns a restore function.
-  function applyRestPose(mesh, pose, scaleK) {
-    if (!mesh) return null;
-    const p = mesh.userData && mesh.userData.parts;
-    const saved = { px: mesh.position.x, py: mesh.position.y, pz: mesh.position.z, rx: mesh.rotation.x, legs: [], arms: [], tent: [] };
-    if (p) {
-      (p.legs || []).forEach(l => saved.legs.push(l.rotation.x));
-      (p.arms || []).forEach(a => saved.arms.push(a.rotation.x));
-      (p.tentacles || []).forEach(t => saved.tent.push(t.rotation.x));
+  // ---- Sitting / lying poses (v55) -------------------------------------------------
+  // Applied right before the WebGL draw (renderer.render wrapper), AFTER game.js animateCharacter()
+  // and after every scene.onBeforeRender hook, and NOT restored afterwards: the next frame's
+  // animation starts from the posed limbs, so when standing up we reset the limbs explicitly.
+  const restPosed = new Map(); // mesh -> true while a rest pose is applied
+  const _rv = new THREE.Vector3();
+
+  function seatTopOf(s) {
+    // registered y is close to the cushion top; small per-furniture correction
+    if (!s) return 0.5;
+    if (s.kind === 'lie') return s.bed ? s.bed.y : s.y;
+    const lab = s.label || '';
+    if (lab === 'chair' && s.house !== 'wither') return s.y;
+    if (lab === 'chair') return s.y + 0.09;      // balcony armchair: cushion top
+    if (lab === 'armchair') return s.y + 0.1;
+    if (lab === 'sofa') return s.y + 0.06;
+    if (lab === 'bench') return s.y + 0.05;
+    if (s.kind === 'toilet') return s.y;
+    return s.y;
+  }
+
+  function saveRestState(mesh) {
+    const p = mesh.userData.parts || {};
+    const limbs = [];
+    for (const l of [...(p.legs || []), ...(p.arms || []), ...(p.tentacles || [])]) {
+      limbs.push([l, l.rotation.x, l.rotation.y, l.rotation.z]);
+      if (l.userData.knee) limbs.push([l.userData.knee, l.userData.knee.rotation.x, 0, 0]);
     }
-    const k = scaleK || 1;
-    if (pose === 'sit' || pose === 'toilet') {
-      if (p) {
-        (p.legs || []).forEach(l => { l.rotation.x = -Math.PI / 2; });
-        (p.arms || []).forEach(a => { a.rotation.x = -0.85; });
-        (p.tentacles || []).forEach((t, i) => { t.rotation.x = -0.9 + (i % 2) * 0.2; });
-      }
-      // hips drop so the bent legs rest on the seat
-      mesh.position.y -= 0.02 * k;
-    } else if (pose === 'lie') {
-      mesh.rotation.x = -Math.PI / 2;
-      if (p) {
-        (p.legs || []).forEach(l => { l.rotation.x = 0; });
-        (p.arms || []).forEach(a => { a.rotation.x = 0; a.rotation.z = 0; });
+    if (p.head && p.head !== mesh) limbs.push([p.head, p.head.rotation.x, p.head.rotation.y, p.head.rotation.z]);
+    return { px: mesh.position.x, py: mesh.position.y, pz: mesh.position.z, rx: mesh.rotation.x, rz: mesh.rotation.z, sx: mesh.scale.x, sy: mesh.scale.y, sz: mesh.scale.z, limbs };
+  }
+  function resetRestMesh(mesh) {
+    const st0 = mesh.userData._restSaved;
+    if (!st0) return;
+    mesh.position.set(st0.px, st0.py, st0.pz);
+    mesh.rotation.x = st0.rx; mesh.rotation.z = st0.rz;
+    mesh.scale.set(st0.sx, st0.sy, st0.sz);
+    for (const [o, x, y, z] of st0.limbs) o.rotation.set(x, y, z);
+    mesh.userData._restSaved = null;
+    restPosed.delete(mesh);
+  }
+
+  // Lowest world-space point of the mesh (feet / body bottom), used to place the body exactly.
+  function lowestY(mesh) {
+    mesh.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(mesh);
+    return bb.min.y;
+  }
+
+  // Sit: thighs forward (horizontal), knees bent so shins go down to the floor.
+  // seatTop / floorY are world heights. rootY = world y of the mesh parent (playerRoot).
+  function applySitPose(mesh, seatTop, floorY, rootY) {
+    const p = mesh.userData.parts || {};
+    const name = mesh.userData.name || '';
+    const legs = p.legs || [], arms = p.arms || [], tent = p.tentacles || [];
+    const sc = mesh.scale.y || 1;
+    const seatLocal = (seatTop - rootY) / sc;   // seat height above the feet-origin, in mesh units
+    const floorLocal = (floorY - rootY) / sc;
+    mesh.rotation.x = 0; mesh.rotation.z = 0;
+
+    if (name === 'Ghast') {
+      // floats just above the seat, tentacles hanging down beside it
+      mesh.position.y = (seatTop - rootY) + 0.25;
+      tent.forEach((t, i) => { t.rotation.x = 0.15 + (i % 3) * 0.08; });
+      return;
+    }
+    if (!legs.length) {
+      // Slime: squish down onto the seat like a jelly cushion
+      mesh.scale.set(sc * 1.12, sc * 0.82, sc * 1.12);
+      mesh.position.y = seatTop - rootY;
+      return;
+    }
+    const hip = legs[0].position.y;
+    const thick = legs[0].userData.legThick || 0.25;
+    const len = legs[0].userData.legLen || hip;
+    const shin = len / 2;
+    // underside of the horizontal thigh rests on the seat
+    mesh.position.y = seatLocal - hip + thick / 2;
+    // knee height above floor (mesh units)
+    const kneeAboveFloor = seatLocal + thick / 2 - floorLocal;
+    let kneeBend = Math.PI / 2;
+    if (shin > kneeAboveFloor + 0.02) {
+      // long legs (Enderman, Wither): shins slant forward so the feet land on the floor
+      kneeBend = Math.asin(Math.max(0.15, kneeAboveFloor / shin));
+    }
+    if (name === 'Creeper') {
+      // four short legs: front pair forward + bent down, back pair tucked back under the body
+      legs.forEach((l) => {
+        const front = l.position.z > 0;
+        l.rotation.set(front ? -Math.PI / 2 : 0.9, 0, 0);
+        if (l.userData.knee) l.userData.knee.rotation.x = front ? kneeBend : -0.9;
+      });
+    } else {
+      legs.forEach((l, i) => {
+        const spread = legs.length === 2 ? (i === 0 ? -0.08 : 0.08) : 0;
+        l.rotation.set(-Math.PI / 2, 0, spread);
+        if (l.userData.knee) l.userData.knee.rotation.x = kneeBend;
+      });
+    }
+    arms.forEach((a, i) => {
+      // arms rest forward on the lap
+      a.rotation.set(name === 'Enderman' ? -0.55 : -0.8, 0, i === 0 ? -0.12 : 0.12);
+    });
+  }
+
+  function applyLiePose(mesh, bedTop, rootY) {
+    const p = mesh.userData.parts || {};
+    mesh.rotation.x = -Math.PI / 2; // on the back, head toward the headboard (-Z local of root)
+    mesh.rotation.z = 0;
+    (p.legs || []).forEach(l => { l.rotation.set(0, 0, 0); if (l.userData.knee) l.userData.knee.rotation.x = 0; });
+    (p.arms || []).forEach((a, i) => { a.rotation.set(0, 0, i === 0 ? -0.25 : 0.25); });
+    (p.tentacles || []).forEach(t => { t.rotation.x = 0; });
+    mesh.position.y = 0;
+    // put the lowest point of the lying body on the mattress
+    const low = lowestY(mesh);
+    mesh.position.y += (bedTop + 0.02 - low);
+  }
+
+  function poseRestMesh(mesh, info, rootY) {
+    if (!mesh) return;
+    if (!mesh.userData._restSaved) mesh.userData._restSaved = saveRestState(mesh);
+    else {
+      // start from the saved defaults each frame (scale etc.)
+      const st0 = mesh.userData._restSaved;
+      mesh.scale.set(st0.sx, st0.sy, st0.sz);
+    }
+    restPosed.set(mesh, true);
+    if (info.p === 'lie') applyLiePose(mesh, info.top, rootY);
+    else applySitPose(mesh, info.top, info.floor, rootY);
+    mesh.updateMatrixWorld(true);
+  }
+
+  function applyRestPoses() {
+    const want = new Map();
+    const pm = M.playerMesh && M.playerMesh();
+    if (rest.seat && pm && inVillageWorld()) {
+      const s = rest.seat;
+      const floor = s.kind === 'lie' ? (s.bed ? s.bed.y - 0.82 : 0) : (s.y - (s.y >= 1 ? (s.y % 4) : s.y));
+      want.set(pm, { p: s.kind, top: seatTopOf(s), floor: restFloorOf(s), root: pm.parent });
+    }
+    if (Coop && Coop.remotes && rest.remote.size) {
+      rest.remote.forEach((info, id) => {
+        const rr = Coop.remotes.get(id);
+        if (rr && rr.mesh && info && info.p) want.set(rr.mesh, { p: info.p, top: info.top, floor: info.floor, root: rr.root });
+      });
+    }
+    // reset meshes that stopped resting
+    for (const mesh of [...restPosed.keys()]) {
+      if (!want.has(mesh)) {
+        resetRestMesh(mesh);
+        // limbs back to defaults; animation takes over from here
+        const p = mesh.userData.parts || {};
+        for (const l of [...(p.legs || []), ...(p.arms || []), ...(p.tentacles || [])]) { l.rotation.set(0, 0, 0); if (l.userData.knee) l.userData.knee.rotation.x = 0; }
+        mesh.rotation.x = 0; mesh.rotation.z = 0;
+        mesh.position.y = 0;
       }
     }
-    return () => {
-      mesh.position.set(saved.px, saved.py, saved.pz);
-      mesh.rotation.x = saved.rx;
-      if (p) {
-        (p.legs || []).forEach((l, i) => { l.rotation.x = saved.legs[i]; });
-        (p.arms || []).forEach((a, i) => { a.rotation.x = saved.arms[i]; });
-        (p.tentacles || []).forEach((t, i) => { t.rotation.x = saved.tent[i]; });
-      }
+    want.forEach((info, mesh) => {
+      const rootY = info.root ? info.root.position.y : 0;
+      poseRestMesh(mesh, info, rootY);
+    });
+  }
+  function restFloorOf(s) {
+    // floor under the seat: seat y minus its height above the floor
+    if (s.kind === 'lie' && s.bed) return s.bed.y - 0.82;
+    const def = (typeof HOUSE_DEFS !== 'undefined') ? HOUSE_DEFS.find(d => d.id === s.house) : null;
+    const fh = def ? def.floorH : 4.0;
+    return Math.max(0, Math.floor((s.y - 0.2) / fh) * fh);
+  }
+
+  if (M.renderer && !M.renderer.__restWrapped) {
+    M.renderer.__restWrapped = true;
+    const prevRender = M.renderer.render.bind(M.renderer);
+    M.renderer.render = function (sc, cam, ...args) {
+      if (sc === scene) { try { applyRestPoses(); } catch (e) { if (!rest.err) { rest.err = String(e && e.stack || e); console.warn('rest pose', e); } } }
+      return prevRender(sc, cam, ...args);
     };
   }
 
-  let restHooked = false;
-  function hookRestRender() {
-    if (restHooked) return;
-    restHooked = true;
-    const prev = scene.onBeforeRender;
-    scene.onBeforeRender = function (...args) {
-      if (prev) prev.apply(this, args);
-      const restores = [];
-      const pm = M.playerMesh && M.playerMesh();
-      if (rest.seat && pm && inVillageWorld()) {
-        const r = applyRestPose(pm, rest.seat.kind, 1);
-        if (rest.seat.kind === 'lie' && rest.seat.bed) {
-          // lay the body on the mattress: lift by mattress height, shift so the body lies along the bed
-          pm.position.y += rest.seat.bed.y + 0.28;
-          pm.position.z += 0.0;
-        } else if (rest.seat) {
-          // sitting: lower body so hips are at seat height; legs bent forward
-          pm.position.y += Math.max(0, rest.seat.y - 0.62);
-        }
-        if (r) restores.push(r);
-      }
-      if (Coop && Coop.remotes && rest.remote.size) {
-        rest.remote.forEach((pose, id) => {
-          const rr = Coop.remotes.get(id);
-          if (rr && rr.mesh && pose) { const r = applyRestPose(rr.mesh, pose, 1); if (r) restores.push(r); }
-        });
-      }
-      if (restores.length) {
-        const prevAfter = scene.onAfterRender;
-        scene.onAfterRender = function (...a2) {
-          restores.forEach(f => f());
-          scene.onAfterRender = prevAfter;
-          if (prevAfter) prevAfter.apply(this, a2);
-        };
-      }
-    };
-  }
+  function hookRestRender() { /* poses are applied in the renderer.render wrapper (applyRestPoses) */ }
 
   function updateRest(dt) {
     hookRestRender();
@@ -1687,7 +1793,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
   if (Coop && Coop.onPacketType) {
     Coop.onPacketType('vrest', (m) => {
       if (m.id === Coop.id) return;
-      if (m.p) rest.remote.set(m.id, m.p); else rest.remote.delete(m.id);
+      if (m.p) rest.remote.set(m.id, { p: m.p, top: (typeof m.top === 'number') ? m.top : m.y, floor: (typeof m.fl === 'number') ? m.fl : 0 }); else rest.remote.delete(m.id);
     });
   }
 

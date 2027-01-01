@@ -459,6 +459,41 @@ export function initEmotes(M, Coop) {
 .em-btn span{font-size:20px;line-height:1;}
 .em-btn:hover,.em-btn.on{background:rgba(255,200,60,.28);border-color:#ffd35a;}
 #emoteBar.hidden,#emoteBtn.hidden{display:none !important;}
+
+/* ---- emote panel fits the screen in landscape (phone turned sideways) ---- */
+#emoteBar{
+  max-height:calc(100vh - 70px);max-height:calc(100dvh - 70px);
+  overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  touch-action:pan-y;box-sizing:border-box;
+}
+#emoteBar.in-touch{max-height:calc(100vh - 212px);max-height:calc(100dvh - 212px);}
+@media (orientation:landscape) and (max-height:520px){
+  /* panel opens to the RIGHT of the joystick, so the joystick stays free */
+  #emoteBar.in-touch{
+    left:calc(env(safe-area-inset-left) + 208px);top:110px;bottom:auto;
+    width:min(330px,calc(100vw - 208px - 150px));max-width:none;
+    max-height:calc(100vh - 118px);max-height:calc(100dvh - 118px);
+    grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:6px;
+  }
+  #emoteBar.in-touch .em-btn{min-width:0;padding:4px 3px;gap:1px;font-size:10px;border-radius:9px;}
+  #emoteBar.in-touch .em-btn span{font-size:17px;}
+  /* Mars FIGHT MONSTER: on short screens it was anchored to the bottom and rode up
+     over EMOTES / AFK. Put it right of CROUCH and below the open emote panel. */
+  #marsBossActions.in-touch{top:284px !important;bottom:auto !important;left:282px !important;}
+}
+
+/* ---- AFK + CROUCH: top-left, right under the coins / location+MAP chips (touch) ---- */
+#afkBtn.in-touch,#crouchBtn.in-touch{
+  left:calc(env(safe-area-inset-left) + 12px) !important;bottom:auto !important;
+  height:32px !important;padding:4px 10px !important;font-size:12px !important;border-radius:12px !important;
+}
+#crouchBtn.in-touch{left:calc(env(safe-area-inset-left) + 86px) !important;}
+/* portrait: chips are stacked (coins, then location/MAP down to ~69px); SHOCK starts at 118px */
+#afkBtn.in-touch,#crouchBtn.in-touch{top:calc(env(safe-area-inset-top) + 76px) !important;}
+/* landscape: chips are one row (down to ~46px) */
+@media (orientation:landscape){
+  #afkBtn.in-touch,#crouchBtn.in-touch{top:calc(env(safe-area-inset-top) + 52px) !important;}
+}
 `;
     document.head.appendChild(st);
   }
@@ -495,6 +530,15 @@ export function initEmotes(M, Coop) {
     e.stopPropagation();
     setOpen(!state.open);
   };
+
+  // Close the emote panel when tapping anywhere outside it (and outside the EMOTES button).
+  // Only the panel closes; the tap itself still reaches the game / joystick as usual.
+  document.addEventListener('pointerdown', (e) => {
+    if (!state.open) return;
+    const t = e.target;
+    if (t && t.closest && (t.closest('#emoteBar') || t.closest('#emoteBtn'))) return;
+    setOpen(false);
+  }, true);
 
   function playEmote(id, broadcast = true) {
     const def = BY_ID[id];

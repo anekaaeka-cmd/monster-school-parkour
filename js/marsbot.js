@@ -141,7 +141,30 @@ export function createMarsBotSystem(M, Coop, ctx) {
   position:fixed;right:14px;bottom:14px;z-index:26;
   display:flex;flex-direction:column;gap:8px;align-items:flex-end;
 }
-#marsActions.in-touch{right:14px;bottom:206px;}
+/* v55: on touch screens the Mars buttons stack on the right UNDER the STORM button
+   (bunker bar sits at top 62px), so HACK BOT / BUILD are never hidden behind STORM. */
+#marsActions.in-touch{right:12px;bottom:auto;top:106px;gap:6px;}
+#marsActions.in-touch .mbot-btn{padding:7px 12px;font-size:12px;}
+@media (orientation: portrait){
+  #marsActions.in-touch{top:150px;}
+}
+/* v55: landscape phones are short — keep BUILD above FLY / BOTTLE */
+@media (orientation: landscape) and (max-height: 460px){
+  #marsActions.in-touch{top:100px;gap:4px;}
+  #marsActions.in-touch .mbot-btn{padding:4px 10px;font-size:11px;}
+}
+.mbot-btn.build{background:linear-gradient(180deg,#c98a4b,#8a5526);color:#fff;border-color:#f0c89a;}
+#marsBuildMenu{
+  position:fixed;right:12px;top:150px;z-index:31;width:250px;
+  background:rgba(30,18,10,.94);border:2px solid #e0a060;border-radius:16px;
+  padding:10px;color:#fff;box-shadow:0 12px 32px rgba(0,0,0,.55);
+  font-family:inherit;
+}
+#marsBuildMenu .rm-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:900;font-size:14px;}
+#marsBuildMenu .rm-close{background:rgba(255,255,255,.12);border:none;color:#fff;border-radius:8px;padding:3px 8px;cursor:pointer;font-weight:900;}
+#marsBuildMenu .rm-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+#marsBuildMenu .rm-item{padding:9px 8px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;font-weight:800;font-size:12px;cursor:pointer;text-align:center;}
+#marsBuildMenu .rm-item:hover{background:rgba(224,160,96,.28);border-color:#e0a060;}
 .mbot-btn{
   display:flex;align-items:center;gap:7px;padding:9px 14px;border-radius:14px;
   border:2px solid rgba(255,255,255,.35);font-weight:900;font-size:13px;
@@ -200,6 +223,7 @@ export function createMarsBotSystem(M, Coop, ctx) {
     <button class="mbot-btn hack hidden" id="btnMarsHack">💻 <span>HACK BOT</span></button>
     <button class="mbot-btn remote hidden" id="btnMarsRemote">🎮 <span>REMOTE</span></button>
     <button class="mbot-btn rock" id="btnMarsThrow">🪨 <span>THROW ROCK</span></button>
+    <button class="mbot-btn build hidden" id="btnMarsBuild">🔨 <span>BUILD</span></button>
   `;
   document.body.appendChild(actionsEl);
 
@@ -207,6 +231,11 @@ export function createMarsBotSystem(M, Coop, ctx) {
   menuEl.id = 'marsRemoteMenu';
   menuEl.className = 'hidden';
   document.body.appendChild(menuEl);
+
+  const buildMenuEl = document.createElement('div');
+  buildMenuEl.id = 'marsBuildMenu';
+  buildMenuEl.className = 'hidden';
+  document.body.appendChild(buildMenuEl);
 
   const tagEl = document.createElement('div');
   tagEl.className = 'mbot-tag hidden';
@@ -232,6 +261,9 @@ export function createMarsBotSystem(M, Coop, ctx) {
     walkT: 0,
     rocks: [],            // flying rocks
     builds: [],           // built structures { group, colliders }
+    loungers: [],         // v55: built sun loungers { rec, x, z } (max 8, oldest removed first)
+    fires: [],            // v55: campfires { rec }
+    buildMenuOpen: false,
     throwCooldown: 0,
     knockdownTimer: 0,    // local player cartoon fall timer
     squishTimer: 0,       // Herobrine short gag timer (10s)
@@ -320,6 +352,7 @@ export function createMarsBotSystem(M, Coop, ctx) {
           <button class="rm-item" data-act="build" data-kind="tower">🗼 Watch Tower</button>
           <button class="rm-item" data-act="build" data-kind="bridge">🌉 Mars Bridge</button>
           <button class="rm-item" data-act="build" data-kind="campfire">🔥 Campfire</button>
+          <button class="rm-item" data-act="build" data-kind="lounger">😎 Sun Lounger</button>
         </div>
       </div>`;
     }
@@ -350,7 +383,10 @@ export function createMarsBotSystem(M, Coop, ctx) {
           bot.menuOpen = false; bot.subMenu = null; renderRemoteMenu();
         }
         else if (act === 'build') {
-          commandBuild(b.dataset.kind, bot.x + Math.sin(bot.facing) * 3.2, bot.z + Math.cos(bot.facing) * 3.2, true);
+          {
+            const spot = buildSpot(b.dataset.kind, 'bot');
+            commandBuild(b.dataset.kind, spot.x, spot.z, true, spot.ry);
+          }
           bot.menuOpen = false; bot.subMenu = null; renderRemoteMenu();
         }
         else if (act === 'carry') {
@@ -587,12 +623,105 @@ export function createMarsBotSystem(M, Coop, ctx) {
     broadcastBot({ act: 'pRock', sx, sy, sz, vx, vy, vz });
   }
 
-  function commandBuild(kind, bx, bz, send) {
+  function marsWorldApi() {
+    try { return (window.__mspArenas && window.__mspArenas.marsWorld) || null; } catch (e) { return null; }
+  }
+  // Where a build goes: in front of the robot, or in front of the player (lounger: "in front of the player")
+  function buildSpot(kind, who) {
+    if (kind === 'lounger' || who === 'player') {
+      const f = G.facing || 0;
+      const d = kind === 'lounger' ? 3.4 : 3.2;
+      // lounger: head end (backrest) away from the player, foot end toward the player
+      return { x: G.x + Math.sin(f) * d, z: G.z + Math.cos(f) * d, ry: f + Math.PI };
+    }
+    return { x: bot.x + Math.sin(bot.facing) * 3.2, z: bot.z + Math.cos(bot.facing) * 3.2, ry: bot.facing };
+  }
+
+  /* v55: reusable self-build helper. Wither Skeleton can build by himself (fast);
+     other characters still need the hacked robot. A later Winter mode can reuse
+     this for snow builds by passing its own kinds / builder check. */
+  function createSelfBuildHelper(opts) {
+    const canBuild = opts.canBuild;
+    const kinds = opts.kinds;
+    return {
+      allowed: () => !!canBuild(),
+      kinds: () => kinds,
+      build(kind, send = true) {
+        if (!canBuild()) return false;
+        if (!kinds.some(k => k.id === kind)) return false;
+        const spot = buildSpot(kind, 'player');
+        commandBuild(kind, spot.x, spot.z, send, spot.ry, true);
+        return true;
+      }
+    };
+  }
+  const BUILD_KINDS = [
+    { id: 'pyramid', label: '🔺 Small Pyramid' },
+    { id: 'wall', label: '🧱 Rock Wall' },
+    { id: 'tower', label: '🗼 Watch Tower' },
+    { id: 'bridge', label: '🌉 Mars Bridge' },
+    { id: 'campfire', label: '🔥 Campfire' },
+    { id: 'lounger', label: '😎 Sun Lounger' }
+  ];
+  const witherBuild = createSelfBuildHelper({
+    canBuild: () => bot.active && ctx.current === 'mars' && myChar() === 'Wither Skeleton',
+    kinds: BUILD_KINDS
+  });
+
+  function renderBuildMenu() {
+    if (!bot.buildMenuOpen || !witherBuild.allowed()) { buildMenuEl.classList.add('hidden'); bot.buildMenuOpen = bot.buildMenuOpen && witherBuild.allowed(); return; }
+    buildMenuEl.classList.remove('hidden');
+    buildMenuEl.innerHTML = `<div class="rm-head"><span>🔨 WITHER BUILD</span><button class="rm-close" data-act="close">✕</button></div>
+      <div class="rm-grid">${BUILD_KINDS.map(k => `<button class="rm-item" data-kind="${k.id}">${k.label}</button>`).join('')}</div>`;
+    buildMenuEl.querySelector('.rm-close').onclick = (e) => { e.stopPropagation(); bot.buildMenuOpen = false; renderBuildMenu(); };
+    buildMenuEl.querySelectorAll('.rm-item').forEach(b => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        witherBuild.build(b.dataset.kind, true);
+        bot.buildMenuOpen = false; renderBuildMenu();
+      };
+    });
+  }
+  document.getElementById('btnMarsBuild').onclick = (e) => {
+    e.stopPropagation();
+    bot.buildMenuOpen = !bot.buildMenuOpen;
+    renderBuildMenu();
+  };
+
+  function commandBuild(kind, bx, bz, send, ry = 0, byPlayer = false) {
     if (!ctx.arenaGroup) return;
+    const mw = marsWorldApi();
+    const anim = byPlayer ? 0.3 : 0.6; // Wither builds fast
+    if (kind === 'lounger') {
+      if (!mw || !mw.addBuiltLounger) return;
+      mw.addBuiltLounger(bx, bz, ry || 0, anim);
+      say(byPlayer ? '🔨 Built a lounger!' : 'Beep-boop! 😎', 1.8);
+      if (M.spawnBurst) M.spawnBurst(bx, 1.0, bz, 0xffd27a, 14, 5);
+      try { M.AudioSys && M.AudioSys.sfx('checkpoint'); } catch (e) {}
+      if (send) broadcastBot({ act: 'build', kind, bx, bz, ry: ry || 0, wp: byPlayer ? 1 : 0 });
+      return;
+    }
+    if (kind === 'campfire' && mw && mw.addCampfire) {
+      // keep at most 6 campfires + rock builds together
+      if (bot.builds.length >= 6) {
+        const old = bot.builds.shift();
+        if (old.fire && mw.removeCampfire) mw.removeCampfire(old.fire);
+        else if (old.group && old.group.parent) old.group.parent.remove(old.group);
+        if (old.plats) old.plats.forEach(p => { const idx = M.W.platforms.indexOf(p); if (idx >= 0) M.W.platforms.splice(idx, 1); });
+        if (old.wall) old.wall.off = true;
+      }
+      const fire = mw.addCampfire(bx, bz, anim);
+      bot.builds.push({ group: fire ? fire.group : null, plats: [], fire });
+      say(byPlayer ? '🔨 Campfire!' : 'Beep-boop! 🔥', 1.8);
+      if (send) broadcastBot({ act: 'build', kind, bx, bz, ry: ry || 0, wp: byPlayer ? 1 : 0 });
+      return;
+    }
     // Cap to 6 builds so Mars stays tidy & fast
     if (bot.builds.length >= 6) {
       const old = bot.builds.shift();
-      ctx.arenaGroup.remove(old.group);
+      if (old.fire) { const mw0 = marsWorldApi(); if (mw0 && mw0.removeCampfire) mw0.removeCampfire(old.fire); }
+      else if (old.group) ctx.arenaGroup.remove(old.group);
+      if (old.wall) old.wall.off = true;
       if (old.plats) {
         old.plats.forEach(p => {
           const idx = M.W.platforms.indexOf(p);
@@ -650,7 +779,14 @@ export function createMarsBotSystem(M, Coop, ctx) {
     }
 
     ctx.arenaGroup.add(g);
-    bot.builds.push({ group: g, plats });
+    // v55: side collider so players can't walk through robot/Wither rock builds
+    let wall = null;
+    const mw2 = marsWorldApi();
+    if (mw2 && mw2.st && mw2.st.walls) {
+      const dims = { pyramid: [1.9, 1.9, 2.1], wall: [2.3, 0.55, 2.7], tower: [1.25, 1.25, 3.1], bridge: [3.0, 1.0, 1.0] }[kind];
+      if (dims) { wall = { x: bx, z: bz, hx: dims[0], hz: dims[1], ry: 0, y0: -0.5, y1: dims[2], hole: null }; mw2.st.walls.push(wall); }
+    }
+    bot.builds.push({ group: g, plats, wall });
     if (M.spawnBurst) M.spawnBurst(bx, 1.2, bz, bot.hacked ? 0x39ff5a : 0x22e8ff, 18, 6);
     try { M.AudioSys && M.AudioSys.sfx('checkpoint'); } catch (e) {}
     if (send) broadcastBot({ act: 'build', kind, bx, bz });
@@ -702,7 +838,7 @@ export function createMarsBotSystem(M, Coop, ctx) {
         if (typeof m.bx === 'number') { bot.x = m.bx; bot.z = m.bz; }
         commandThrowRock(m.tid, false);
       }
-      else if (m.act === 'build') commandBuild(m.kind, m.bx, m.bz, false);
+      else if (m.act === 'build') commandBuild(m.kind, m.bx, m.bz, false, m.ry || 0, !!m.wp);
       else if (m.act === 'carry') commandCarry(m.cid || null, false);
       else if (m.act === 'pRock') spawnFlyingRock(m.sx, m.sy, m.sz, m.vx, m.vy, m.vz, null, m.id);
     });
@@ -769,6 +905,8 @@ export function createMarsBotSystem(M, Coop, ctx) {
   function update(dt) {
     if (!bot.active || G.state !== 'playing') {
       actionsEl.classList.add('hidden');
+      buildMenuEl.classList.add('hidden');
+      bot.buildMenuOpen = false;
       tagEl.classList.add('hidden');
       bubbleEl.classList.add('hidden');
       menuEl.classList.add('hidden');
@@ -783,6 +921,8 @@ export function createMarsBotSystem(M, Coop, ctx) {
     const isWither = myChar() === 'Wither Skeleton';
     document.getElementById('btnMarsRemote').classList.toggle('hidden', !iHold);
     document.getElementById('btnMarsHack').classList.toggle('hidden', !(isWither && !bot.hacked));
+    document.getElementById('btnMarsBuild').classList.toggle('hidden', !witherBuild.allowed());
+    if (bot.buildMenuOpen) renderBuildMenu(); else buildMenuEl.classList.add('hidden');
     const canSuit = ['Herobrine', 'Creeper', 'Enderman', 'Zombie'].includes(myChar());
     document.getElementById('btnMarsSuit').classList.toggle('hidden', !canSuit);
 
@@ -936,6 +1076,7 @@ export function createMarsBotSystem(M, Coop, ctx) {
   return {
     bot, mount, unmount, update, hackBot, commandThrowRock, commandBuild, commandCarry,
     playerThrowRock, hitPlayerWithRock, throwRockAtPoint, say,
+    witherBuild, commandBuildAt: commandBuild,
     openRemoteMenu: (sub = null) => { bot.menuOpen = true; bot.subMenu = sub; renderRemoteMenu(); },
     closeRemoteMenu: () => { bot.menuOpen = false; bot.subMenu = null; renderRemoteMenu(); }
   };
