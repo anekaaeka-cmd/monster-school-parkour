@@ -1,4 +1,4 @@
-const CACHE = 'msp-obby-v56';
+const CACHE = 'msp-obby-v57';
 const ASSETS = [
   './',
   './index.html',
