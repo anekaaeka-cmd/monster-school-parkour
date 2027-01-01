@@ -982,7 +982,7 @@ export function createNewYearSystem(M, Coop, ctx) {
   }
 
   function applyLocalSnowSplat(kx, kz, attackerName) {
-    if (window.__mspAfk && window.__mspAfk.active) return;
+    if ((window.__mspAfk && window.__mspAfk.active) || (window.__mspImmortal && window.__mspImmortal.active)) return;
     clearLocalSnowSplat();
     const p = M.playerMesh && M.playerMesh();
     state.snowSplatMeshes = attachSnowPatches(p);

@@ -5,6 +5,7 @@
 // sliding garland ropes + balance meter, and 2-Phase Event Boss
 // (Giant Snowman -> Christmas Tree + wearable Santa Hat reward).
 import * as THREE from '../vendor/three.module.js';
+import { initImmortal } from './immortal.js';
 import { isWinter } from './winter.js';
 
 const LS_SANTA_OWNED = 'msp_pk_santahat';
@@ -255,6 +256,7 @@ function buildSantaHatMesh(hs) {
 
 export function initParkour2(M) {
   if (!M || window.__mspParkour2) return window.__mspParkour2;
+  const immortal = initImmortal(M);
   const { scene, G, W } = M;
 
   const state = {
@@ -970,7 +972,7 @@ export function initParkour2(M) {
     '#pkBossActs{position:fixed;right:calc(env(safe-area-inset-right) + 12px);top:calc(env(safe-area-inset-top) + 46px);z-index:34;display:flex;flex-direction:column;gap:6px;align-items:flex-end;}' +
     '#pkBossActs.hidden{display:none!important;}' +
     '#pkBossActs button{min-width:92px;height:40px;padding:0 12px;border-radius:12px;border:2px solid #fff;font:900 12px system-ui,sans-serif;color:#fff;cursor:pointer;touch-action:manipulation;box-shadow:0 4px 14px rgba(0,0,0,.45);}' +
-    '#pkBtnSlide{background:linear-gradient(135deg,#0288d1,#26c6da);}' +
+    'body.pk-chasing #btnRun,body.pk-chasing #btnFly,body.pk-chasing #btnBottle,body.pk-chasing #btnAbility{display:none!important;}' +'#pkBtnSlide{position:fixed;z-index:34;right:calc(env(safe-area-inset-right) + 124px);bottom:calc(env(safe-area-inset-bottom) + 16px);width:72px;height:72px;border-radius:50%;border:3px solid #fff;background:linear-gradient(135deg,#0288d1,#26c6da);color:#fff;font:900 12px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;touch-action:none;box-shadow:0 5px 0 rgba(0,0,0,.35),0 6px 16px rgba(0,0,0,.45);text-shadow:1px 1px 0 #000;}' +'#pkBtnSlide span{font-size:22px;line-height:1;}#pkBtnSlide:active{transform:translateY(3px);filter:brightness(1.2);}' +'#pkBtnSlide.hidden{display:none!important;}' +'@media(max-height:460px){#pkBtnSlide{right:calc(env(safe-area-inset-right) + 118px);bottom:calc(env(safe-area-inset-bottom) + 10px);width:68px;height:68px;font-size:11px;}}' +
     '#pkBtnExit{background:rgba(40,40,56,.9);height:32px!important;min-width:78px!important;font-size:11px!important;}' +
     /* Hints & Banners & Caught Overlay */
     '#pkChaseHint{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 10px);left:50%;transform:translateX(-50%);z-index:34;background:rgba(10,20,38,.86);color:#e0f7ff;border:1.5px solid rgba(124,230,255,.55);padding:5px 12px;border-radius:999px;font:800 11px system-ui,sans-serif;pointer-events:none;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.4);}' +
@@ -1040,7 +1042,12 @@ export function initParkour2(M) {
   const bossActs = document.createElement('div');
   bossActs.id = 'pkBossActs';
   bossActs.className = 'hidden';
-  bossActs.innerHTML = '<button id="pkBtnSlide">⬇ SLIDE</button><button id="pkBtnExit">🏃 EXIT</button>';
+  bossActs.innerHTML = '<button id="pkBtnExit">🏃 EXIT</button>';
+  const slideBtn = document.createElement('button');
+  slideBtn.id = 'pkBtnSlide';
+  slideBtn.className = 'hidden';
+  slideBtn.innerHTML = '<span>⬇</span><small>SLIDE</small>';
+  document.body.appendChild(slideBtn);
   document.body.appendChild(bossActs);
 
   const chaseHint = document.createElement('div');
@@ -1723,7 +1730,7 @@ export function initParkour2(M) {
     lastSafeLane = safeLane;
 
     // Decide how many OTHER lanes are blocked (1 early -> 2 mid/late & Phase 2!)
-    const twoBlockedChance = isTree ? (0.68 + diff * 0.28) : (0.45 + diff * 0.42);
+    const twoBlockedChance = isTree ? (0.52 + diff * 0.28) : (0.34 + diff * 0.34);
     const otherLanes = lanes.filter(l => l !== safeLane);
     const blockBoth = Math.random() < twoBlockedChance;
     const kindsByIdx = [null, null, null]; // idx 0..2 for lanes -1, 0, 1
@@ -1740,7 +1747,7 @@ export function initParkour2(M) {
         else assignLane(l, pick(slideTypes));
       }
       // On harder sections, even the safe lane can require a crisp JUMP or SLIDE (still 100% passable!)
-      const actionSafeChance = isTree ? (0.45 + diff * 0.3) : (0.25 + diff * 0.3);
+      const actionSafeChance = isTree ? (0.34 + diff * 0.24) : (0.18 + diff * 0.24);
       if (Math.random() < actionSafeChance) {
         assignLane(safeLane, Math.random() < 0.52 ? pick(jumpTypes) : pick(slideTypes));
       } else if (Math.random() < 0.38) {
@@ -1767,8 +1774,8 @@ export function initParkour2(M) {
   function spawnBossSnowball(forceDouble = false) {
     if (!boss.group) return;
     const diff = chaseDifficulty();
-    const warnDur = Math.max(0.58, 0.92 - diff * 0.34);
-    const isDouble = forceDouble || (diff >= 0.35 && Math.random() < (0.35 + diff * 0.4));
+    const warnDur = Math.max(0.72, 0.96 - diff * 0.24);
+    const isDouble = forceDouble || (diff >= 0.55 && Math.random() < (0.28 + (diff - 0.55) * 0.45));
     const firstLane = Math.random() < 0.65 ? boss.lane : ([-1, 0, 1][Math.floor(Math.random() * 3)]);
     const targetLanes = [firstLane];
     if (isDouble) {
@@ -1833,7 +1840,7 @@ export function initParkour2(M) {
       mesh.scale.setScalar(1.15);
       mesh.position.set(x, CHASE_ORIGIN.y + 11, tz);
       boss.group.add(mesh);
-      const bDur = Math.max(0.72, 1.12 - chaseDifficulty() * 0.4);
+      const bDur = Math.max(0.85, 1.18 - chaseDifficulty() * 0.33);
       boss.hazards.push({ kind: 'bomb', lane, x, z: tz, mesh, warn, t: bDur, maxT: bDur, exploded: false, hit: false });
     }
     toast('💣 ORNAMENT BOMBS — DODGE THE RED CIRCLES!');
@@ -1856,8 +1863,8 @@ export function initParkour2(M) {
   function spawnStarLaser(forceDouble = false) {
     if (!boss.group) return;
     const diff = chaseDifficulty();
-    const warnDur = Math.max(0.56, 0.92 - diff * 0.36);
-    const isDouble = forceDouble || (diff >= 0.4 && Math.random() < 0.55);
+    const warnDur = Math.max(0.72, 0.96 - diff * 0.24);
+    const isDouble = forceDouble || (diff >= 0.55 && Math.random() < 0.38);
     const firstLane = boss.lane;
     const targetLanes = [firstLane];
     if (isDouble) {
@@ -1974,7 +1981,7 @@ export function initParkour2(M) {
   }
   setTimeout(bindGameBtnsForChase, 250);
 
-  bossActs.querySelector('#pkBtnSlide').addEventListener('pointerdown', (e) => { e.preventDefault(); triggerChaseSlide(); });
+  slideBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); triggerChaseSlide(); });
   bossActs.querySelector('#pkBtnExit').onclick = () => exitBossFight();
   caughtBox.querySelector('#pkBtnRetry').onclick = () => retryCurrentPhase();
   caughtBox.querySelector('#pkBtnCaughtExit').onclick = () => exitBossFight();
@@ -1984,12 +1991,16 @@ export function initParkour2(M) {
     if (!boss.active) {
       bossHud.classList.add('hidden');
       bossActs.classList.add('hidden');
+      slideBtn.classList.add('hidden');
       chaseHint.classList.add('hidden');
+      document.body.classList.remove('pk-chasing');
       return;
     }
     bossHud.classList.remove('hidden');
     bossActs.classList.remove('hidden');
+    slideBtn.classList.remove('hidden');
     chaseHint.classList.remove('hidden');
+    document.body.classList.add('pk-chasing');
     const isP2 = boss.phase === 2;
     bossCard.classList.toggle('tree', isP2);
     bossCard.classList.toggle('danger', boss.gap < 4.5);
@@ -2125,10 +2136,17 @@ export function initParkour2(M) {
 
   function crashPlayer(reason) {
     if (!boss.active || boss.caught || boss.invulnT > 0 || boss.phase === 3) return;
+    if (window.__mspImmortal && window.__mspImmortal.active) {
+      boss.stumbleT = 0.28;
+      boss.invulnT = 0.9;
+      burst(boss.laneX, boss.y + 1.0, boss.z, 0x39ff5a, 14, 6);
+      toast('♾ IMMORTAL! Boss cannot catch you!');
+      return;
+    }
     boss.stumbleT = 1.0;
     boss.invulnT = 1.35;
     boss.flashT = 0.25;
-    boss.gap = Math.max(0, boss.gap - (boss.phase === 2 ? 5.2 : 4.8));
+    boss.gap = Math.max(0, boss.gap - (boss.phase === 2 ? 3.9 : 3.6));
     G.shake = 0.45;
     sfx('crumble');
     burst(boss.laneX, boss.y + 1.0, boss.z, 0xff5252, 16, 6);
@@ -2195,7 +2213,7 @@ export function initParkour2(M) {
       boss.treeMesh.rotation.z = 1.2;
     }
     sfx('checkpoint');
-    showBanner('🎉 VICTORY! +50 🪙 · 🎅 Santa Hat · ❄️ Winter skins unlocked for everyone!', 5.0);
+    showBanner('❄️ WINTER SKINS UNLOCKED FOR EVERYONE! ❄️ (+50 🪙 & 🎅 Santa Hat)', 5.5);
     if (broadcast) sendBossPkt({ a: 'win', v: 2 });
     setTimeout(() => { if (boss.active) exitBossFight(); }, 4200);
   }
@@ -2211,7 +2229,9 @@ export function initParkour2(M) {
     boss.segments = [];
     bossHud.classList.add('hidden');
     bossActs.classList.add('hidden');
+    slideBtn.classList.add('hidden');
     chaseHint.classList.add('hidden');
+    document.body.classList.remove('pk-chasing');
     caughtBox.classList.add('hidden');
     flashEl.style.background = 'rgba(255,40,40,0)';
     if (M.playerRoot) { M.playerRoot.scale.set(1, 1, 1); M.playerRoot.rotation.x = 0; }
@@ -2274,8 +2294,8 @@ export function initParkour2(M) {
     // Speed ramp & forward advance (ramps with distance; Tree phase faster & harder!)
     const diff = chaseDifficulty();
     const baseSpd = boss.phase === 2
-      ? (16.8 + diff * 7.0)
-      : (14.5 + diff * 6.0);
+      ? (15.5 + diff * 5.0)
+      : (14.0 + diff * 4.5);
     const curSpd = boss.stumbleT > 0 ? baseSpd * 0.42 : baseSpd;
     boss.speed = curSpd;
     boss.z -= curSpd * dt;
@@ -2283,7 +2303,7 @@ export function initParkour2(M) {
 
     // Clean running slowly recovers gap
     if (boss.stumbleT <= 0) {
-      boss.gap = Math.min(MAX_GAP, boss.gap + (boss.phase === 2 ? 0.48 : 0.55) * dt);
+      boss.gap = Math.min(MAX_GAP, boss.gap + (boss.phase === 2 ? 0.55 : 0.62) * dt);
     }
 
     // Smooth lane X interpolation
@@ -2332,7 +2352,7 @@ export function initParkour2(M) {
     // Spawn upcoming obstacle rows & collectible 🔥 torches / ⭐ stars
     while (boss.nextRowZ > boss.z - 98) {
       spawnTrackRow(boss.nextRowZ);
-      boss.nextRowZ -= (boss.phase === 2 ? (17.5 - diff * 6.0) : (20.0 - diff * 6.5));
+      boss.nextRowZ -= (boss.phase === 2 ? (20.0 - diff * 6.2) : (23.0 - diff * 7.0));
     }
     if (boss.nextSpecialZ > boss.z - 88) {
       const lane = [-1, 0, 1][Math.floor(Math.random() * 3)];
@@ -2625,6 +2645,7 @@ export function initParkour2(M) {
     updateSantaBtn();
     updateSnow(dt, time);
     updateWinterTrails(dt, time);
+    if (immortal && immortal.update) immortal.update(dt, time);
 
     if (!playingParkour) {
       balEl.classList.add('hidden');
@@ -2743,7 +2764,7 @@ export function initParkour2(M) {
     if (boss.active) exitBossFight();
   }
 
-  function onCharacterChanged() { setTimeout(applySantaHat, 20); }
+  function onCharacterChanged() { setTimeout(applySantaHat, 20); if (immortal && immortal.onCharacterChanged) immortal.onCharacterChanged(); }
   setTimeout(applySantaHat, 120);
 
   try {

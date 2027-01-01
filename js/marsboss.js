@@ -1176,7 +1176,7 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
   function damagePlayer(amt, knockX = 0, knockY = 4, knockZ = 0) {
     if (st.phase !== 'fighting' || st.throwActive || st.getupActive) return;
     if (st.playerHitIframes > 0 || st.creeperReformT > 0) return;
-    if (window.__mspAfk && window.__mspAfk.active) return; // AFK safe
+    if ((window.__mspAfk && window.__mspAfk.active) || (window.__mspImmortal && window.__mspImmortal.active)) return; // AFK / Immortal safe
     if (G.y < -1.5) return; // safe underground in bunker
 
     st.playerHitIframes = 0.85;

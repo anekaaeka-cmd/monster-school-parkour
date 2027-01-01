@@ -1057,6 +1057,7 @@ export function initBand(M, Coop) {
     if (!S) {
       if (!active) return false;
       S = { mesh, role, cur: readPose(mesh), w: 0, tw: 0, last: tn, active: true, el, props: 0, songN: songN || DEFAULT_SONG, pid: pid || key };
+      S.rest = readPose(mesh); // v58: pose before the band started (channels the game never resets)
       poseSm.set(key, S);
     }
     let dt = (tn - S.last) / 1000; S.last = tn;
@@ -1069,6 +1070,15 @@ export function initBand(M, Coop) {
     S.tw = Math.max(0, Math.min(1, S.tw + (active ? dt / BLEND_IN : -dt / BLEND_OUT)));
     S.w = smooth01(S.tw);
     const base = readPose(mesh); // what the game's own animation set this frame
+    // v58: the game's walk/idle animation only rewrites arm/leg rotation.x (and ghast tentacle x),
+    // so for the other channels "base" is whatever the band wrote last frame and the pose never
+    // blended back (Wither kept one arm out to the side). Blend those back to the pre-band pose.
+    if (!active && S.rest) {
+      for (const n in S.rest) {
+        if (/^(a\d+|l\d+)\.rx$/.test(n) || /^t\d+\.rx$/.test(n)) continue;
+        base[n] = S.rest[n];
+      }
+    }
     const tgt = targetPose(mesh, S.role, Math.max(0, S.el), base, S.songN, S.pid);
     S.fl = tgt.__fl || '';
     const k = 1 - Math.exp(-LERP_RATE * dt);
@@ -1086,6 +1096,12 @@ export function initBand(M, Coop) {
     updateProps(key, mesh, S.role, Math.max(0, S.el) * (bpm / 60), S.w);
     if (!active && S.tw <= 0) {
       // fully back to the normal animation
+      if (S.rest) {
+        for (const [n, obj, ax] of chans) {
+          if (/^(a\d+|l\d+)\.rx$/.test(n) || /^t\d+\.rx$/.test(n)) continue;
+          if (n in S.rest) obj[ax] = S.rest[n];
+        }
+      }
       poseSm.delete(key);
       removePropsFor(key);
       return false;

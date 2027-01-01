@@ -1631,9 +1631,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     mesh.rotation.x = 0; mesh.rotation.z = 0;
 
     if (name === 'Ghast') {
-      // floats just above the seat, tentacles hanging down beside it
-      mesh.position.y = (seatTop - rootY) + 0.25;
-      tent.forEach((t, i) => { t.rotation.x = 0.15 + (i % 3) * 0.08; });
+      applyGhastSitPose(mesh, seatTop, rootY, seatDepthFor(mesh));
       return;
     }
     if (!legs.length) {
@@ -1675,6 +1673,44 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     });
   }
 
+  // Ghast (v58): sits upright ON the seat cushion, cleanly IN FRONT of the backrest (never sinking into it),
+  // with tentacles hanging down over the front edge of the seat.
+  const ghastSeatHint = new WeakMap(); // mesh -> { backClear, frontEdge } or number
+  function seatDepthFor(mesh) { return ghastSeatHint.get(mesh) || 0; }
+  function applyGhastSitPose(mesh, seatTop, rootY, hint) {
+    const p = mesh.userData.parts || {};
+    const tent = p.tentacles || [];
+    const st0 = mesh.userData._restSaved;
+    const base = st0 ? st0.sy : (mesh.userData.gameplayScale || mesh.scale.y || 1);
+    const bodyD = 1.92;                 // cube size (local units)
+    const bodyBottom = 1.96 - 1.92 / 2; // cube bottom above mesh origin (local units)
+    const info = (hint && typeof hint === 'object')
+      ? hint
+      : (typeof hint === 'number' && hint > 0
+          ? { backClear: Math.min(0.38, hint * 0.4), frontEdge: hint * 0.5 }
+          : { backClear: 0.22, frontEdge: 0.48 });
+    const usable = Math.max(0.55, info.backClear + info.frontEdge - 0.04);
+    const k = Math.max(0.36, Math.min(1, usable / (bodyD * base)));
+    const sc = base * k;
+    const half = (bodyD * sc) / 2;
+    mesh.scale.set(sc, sc, sc);
+    mesh.rotation.x = 0; mesh.rotation.z = 0;
+    // Cube bottom rests on top of the seat cushion
+    mesh.position.y = (seatTop - rootY) - bodyBottom * sc + 0.015;
+    // Shift forward so the cube's back face sits cleanly in front of the backrest (local +Z = forward)
+    const zCenter = -info.backClear + 0.03 + half;
+    mesh.position.z = (st0 ? st0.pz : 0) + zCenter;
+    mesh.position.x = st0 ? st0.px : 0;
+    const t = performance.now() / 1000;
+    tent.forEach((tt, i) => {
+      // Front tentacles hang down over the front edge; middle/back ones angle forward so they drape past the edge
+      const tz = tt.position.z;
+      const baseAng = tz > 0.2 ? -0.32 : (tz > -0.2 ? -0.72 : -1.05);
+      tt.rotation.x = baseAng + Math.sin(t * 2.1 + i * 0.8) * 0.08;
+      tt.rotation.z = Math.sin(t * 1.6 + i * 1.1) * 0.06;
+    });
+  }
+
   function applyLiePose(mesh, bedTop, rootY) {
     const p = mesh.userData.parts || {};
     mesh.rotation.x = -Math.PI / 2; // on the back, head toward the headboard (-Z local of root)
@@ -1707,13 +1743,14 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     const pm = M.playerMesh && M.playerMesh();
     if (rest.seat && pm && inVillageWorld()) {
       const s = rest.seat;
+      ghastSeatHint.set(pm, ghastDepthOfSeat(s));
       const floor = s.kind === 'lie' ? (s.bed ? s.bed.y - 0.82 : 0) : (s.y - (s.y >= 1 ? (s.y % 4) : s.y));
       want.set(pm, { p: s.kind, top: seatTopOf(s), floor: restFloorOf(s), root: pm.parent });
     }
     if (Coop && Coop.remotes && rest.remote.size) {
       rest.remote.forEach((info, id) => {
         const rr = Coop.remotes.get(id);
-        if (rr && rr.mesh && info && info.p) want.set(rr.mesh, { p: info.p, top: info.top, floor: info.floor, root: rr.root });
+        if (rr && rr.mesh && info && info.p) { want.set(rr.mesh, { p: info.p, top: info.top, floor: info.floor, root: rr.root }); if (!ghastSeatHint.has(rr.mesh)) ghastSeatHint.set(rr.mesh, 1.3); }
       });
     }
     // reset meshes that stopped resting
@@ -1732,6 +1769,18 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
       poseRestMesh(mesh, info, rootY);
     });
   }
+  // seat geometry (distance from seat center to backrest front face & to front cushion edge)
+  function ghastDepthOfSeat(s) {
+    if (!s) return { backClear: 0.22, frontEdge: 0.48 };
+    const big = s.house === 'ghast';
+    const lab = s.label || '';
+    if (lab === 'sofa') return big ? { backClear: 0.32, frontEdge: 0.80 } : { backClear: 0.20, frontEdge: 0.50 };
+    if (lab === 'bench') return { backClear: 0.35, frontEdge: 0.45 };
+    if (lab === 'armchair') return big ? { backClear: 0.34, frontEdge: 0.65 } : { backClear: 0.24, frontEdge: 0.48 };
+    if (s.kind === 'toilet') return { backClear: 0.22, frontEdge: 0.40 };
+    return big ? { backClear: 0.30, frontEdge: 0.55 } : { backClear: 0.24, frontEdge: 0.44 };
+  }
+
   function restFloorOf(s) {
     // floor under the seat: seat y minus its height above the floor
     if (s.kind === 'lie' && s.bed) return s.bed.y - 0.82;
@@ -2051,8 +2100,8 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     // lounge in the open middle-right, clear of the stairs (x > 3.4)
     addBigRug(g, def, 0.4, yBed, 1.2, 6.2, 5.2, 0xf7c9dc, 0x8fb8e8);
     addSofaZ(g, def, 0.2, yBed, -1.3, 3.6, 1.5, 0x9cc3ee, 'pz');
-    addSeat(def, -0.6, yBed + 0.7, -1.3, 'sit', Math.PI, 'sofa');
-    addSeat(def, 1.0, yBed + 0.7, -1.3, 'sit', Math.PI, 'sofa');
+    addSeat(def, -0.6, yBed + 0.7, -1.3, 'sit', 0, 'sofa');
+    addSeat(def, 1.0, yBed + 0.7, -1.3, 'sit', 0, 'sofa');
     addCoffeeTable(g, def, 0.2, yBed, 1.3, 1.8, 1.2, 0xd8c3a5);
     addArmchair(g, def, 2.9, yBed, 1.6, 1.4, 0xf4b6cf, 'nx');
     addSeat(def, 2.9, yBed + 0.7, 1.6, 'sit', -Math.PI / 2, 'armchair');
@@ -2075,12 +2124,12 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     // ===== GHAST GROUND FLOOR =====
     addBigRug(g, def, -0.6, 0, 1.4, 6.4, 5.4, 0xd6e8fb, 0xf4b6cf);
     addSofaZ(g, def, -0.6, 0, -1.2, 3.8, 1.5, 0xf4b6cf, 'pz');
-    addSeat(def, -1.4, 0.7, -1.2, 'sit', Math.PI, 'sofa');
-    addSeat(def, 0.2, 0.7, -1.2, 'sit', Math.PI, 'sofa');
+    addSeat(def, -1.4, 0.7, -1.2, 'sit', 0, 'sofa');
+    addSeat(def, 0.2, 0.7, -1.2, 'sit', 0, 'sofa');
     addCoffeeTable(g, def, -0.6, 0, 1.2, 1.9, 1.3, 0xd8c3a5);
     addSofaZ(g, def, -0.6, 0, 3.6, 3.4, 1.4, 0x9cc3ee, 'nz');
-    addSeat(def, -1.3, 0.65, 3.6, 'sit', 0, 'sofa');
-    addSeat(def, 0.1, 0.65, 3.6, 'sit', 0, 'sofa');
+    addSeat(def, -1.3, 0.65, 3.6, 'sit', Math.PI, 'sofa');
+    addSeat(def, 0.1, 0.65, 3.6, 'sit', Math.PI, 'sofa');
     addArmchair(g, def, -3.6, 0, 1.2, 1.4, 0xfff1c9, 'px');
     addSeat(def, -3.6, 0.7, 1.2, 'sit', Math.PI / 2, 'armchair');
     addFloorLamp(g, def, 2.6, 0, -1.4, 1.5, mat(0xffe7a8, { emissive: 0xffc966, emissiveIntensity: 0.5 }));
@@ -2101,8 +2150,8 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     const sx = wide ? 1.5 : 1.3;
     addBigRug(g, def, sx, yBase, 1.2, wide ? 4.2 : 3.2, 3.6, def.rugCol, 0xf2c94c);
     addSofaZ(g, def, sx, yBase, -0.6, wide ? 2.8 : 2.2, 1.0, def.bedCol, 'pz');
-    addSeat(def, sx - 0.5, yBase + 0.46, -0.6, 'sit', Math.PI, 'sofa');
-    addSeat(def, sx + 0.5, yBase + 0.46, -0.6, 'sit', Math.PI, 'sofa');
+    addSeat(def, sx - 0.5, yBase + 0.46, -0.6, 'sit', 0, 'sofa');
+    addSeat(def, sx + 0.5, yBase + 0.46, -0.6, 'sit', 0, 'sofa');
     addCoffeeTable(g, def, sx, yBase, 1.2, 1.2, 0.8);
     addArmchair(g, def, sx, yBase, 2.9, 1.0, def.trimCol, 'nz');
     addSeat(def, sx, yBase + 0.48, 2.9, 'sit', 0, 'armchair');
@@ -3653,6 +3702,21 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     startCooking,
     closeModal,
     getState: () => st,
+    // v56: shared sitting pose (used by the chairlift in nyvillage.js)
+    applySitPose: (mesh, seatTop, floorY, rootY, seatDepth) => {
+      if (!mesh.userData._restSaved) mesh.userData._restSaved = saveRestState(mesh);
+      else { const s0 = mesh.userData._restSaved; mesh.scale.set(s0.sx, s0.sy, s0.sz); }
+      if (seatDepth) ghastSeatHint.set(mesh, seatDepth);
+      applySitPose(mesh, seatTop, floorY, rootY);
+      mesh.updateMatrixWorld(true);
+    },
+    clearSitPose: (mesh) => {
+      if (!mesh || !mesh.userData._restSaved) return;
+      resetRestMesh(mesh);
+      const p = mesh.userData.parts || {};
+      for (const l of [...(p.legs || []), ...(p.arms || []), ...(p.tentacles || [])]) { l.rotation.set(0, 0, 0); if (l.userData.knee) l.userData.knee.rotation.x = 0; }
+      mesh.rotation.x = 0; mesh.rotation.z = 0;
+    },
     getHouses: () => st.houses,
     getRoot: () => st.root,
     localToWorld: (lx, lz) => (st.rot ? { x: st.ox - lz, z: st.oz + lx } : { x: st.ox + lx, z: st.oz + lz }),

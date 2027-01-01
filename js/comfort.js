@@ -1,3 +1,4 @@
+import './uilayout.js'; // v58 phone HUD layout fixes
 // v56 comfort fixes (loaded by js/crouch.js):
 // 1) "Stand up" buttons are hidden while sitting / lying; pressing JUMP (button or jump key) stands you up.
 //    A small hint "⬆️ JUMP to stand up" is shown instead.

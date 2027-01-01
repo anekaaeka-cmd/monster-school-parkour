@@ -573,6 +573,7 @@ export function createEndWorld(M, Coop, ctx) {
 
   function hurtPlayer(dmg, fromX, fromZ, label) {
     if (S.hurtCd > 0 || G.state !== 'playing') return;
+    if (window.__mspImmortal && window.__mspImmortal.active) return;
     S.hurtCd = 1.0;
     const hero = durable();
     S.php = Math.max(0, S.php - (hero ? dmg * 0.75 : dmg));

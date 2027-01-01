@@ -1028,6 +1028,31 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     resetAllLimbs(pm);
   }
 
+  // ---- chairlift sitting pose (v56): the same sitting pose as the village chairs ----
+  // Rider faces the travel direction (uphill), hips on the seat, thighs forward, shins hanging
+  // down in front of the seat edge, hands on the lap / safety bar. Ghast rests on the seat.
+  function applyLiftSitPose(mesh, root) {
+    const V = window.__mspVillage;
+    if (!mesh || !V || !V.applySitPose) return;
+    const r = root || mesh.parent;
+    const rootY = r ? r.position.y : 0;
+    // local player root is placed AT the seat top; remote roots likewise (chair seat = root y)
+    const seatTop = rootY;
+    mesh.userData._nyLiftPosed = true;
+    V.applySitPose(mesh, seatTop, seatTop - 3.0, rootY, { backClear: 0.38, frontEdge: 0.45 });
+    // sit a little back so the back rests against the backrest (backrest is at -Z in rider local space)
+    const name = mesh.userData.name || '';
+    if (name !== 'Ghast') mesh.position.z = -0.10;
+  }
+  function clearLiftSitPose(mesh) {
+    if (!mesh || !mesh.userData || !mesh.userData._nyLiftPosed) return;
+    mesh.userData._nyLiftPosed = false;
+    const V = window.__mspVillage;
+    if (V && V.clearSitPose) V.clearSitPose(mesh);
+    mesh.position.z = 0;
+    resetAllLimbs(mesh);
+  }
+
   // Apply rink fall & tube sitting poses directly before WebGL render (AFTER game.js animateCharacter()!)
   function applyNyPoses() {
     if (!ny.built || !inVillageWorld()) return;
@@ -1039,9 +1064,10 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
       } else {
         if (pm.userData && pm.userData._nyTubePosed) clearTubeSitPose(pm);
         if (ny.liftRide) {
-          applyTubeSitPose(pm, myChar(), tnow, false);
-        } else if (pm.userData && pm.userData._nyTubePosed && !ny.sled) {
-          clearTubeSitPose(pm);
+          if (pm.userData && pm.userData._nyTubePosed) clearTubeSitPose(pm);
+          applyLiftSitPose(pm);
+        } else if (pm.userData && pm.userData._nyLiftPosed) {
+          clearLiftSitPose(pm);
         }
         if (ny.fall) {
           const f = ny.fall;
@@ -1071,7 +1097,10 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
           const sliding = lp.z > HILL.top - 1.5 && lp.z < HILL.bot + 2.0;
           applyTubeSitPose(r.mesh, rChar, tnow, sliding);
         } else if (ny.remoteLift && ny.remoteLift.has(id)) {
-          applyTubeSitPose(r.mesh, r.char || '', tnow, false);
+          if (r.mesh.userData && r.mesh.userData._nyTubePosed) clearTubeSitPose(r.mesh);
+          applyLiftSitPose(r.mesh, r.root);
+        } else if (r.mesh.userData && r.mesh.userData._nyLiftPosed && !(ny.remoteRide && ny.remoteRide.get(id) !== undefined)) {
+          clearLiftSitPose(r.mesh);
         } else if (r.mesh.userData && r.mesh.userData._nyTubePosed) {
           clearTubeSitPose(r.mesh);
         }
@@ -1925,7 +1954,7 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
           else {
             ny.remoteLift.delete(m.id);
             const ch = ny.remoteLiftChairs.get(m.id); if (ch) ch.visible = false;
-            const rr = Coop.remotes.get(m.id); if (rr && rr.mesh) clearTubeSitPose(rr.mesh);
+            const rr = Coop.remotes.get(m.id); if (rr && rr.mesh) { clearLiftSitPose(rr.mesh); clearTubeSitPose(rr.mesh); }
           }
           break;
         }
@@ -2183,14 +2212,23 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
         box(sq, x, 0.35, z, sx, 0.12, sz, fenceM);
         box(sq, x, 0.85, z, sx, 0.12, sz, fenceM);
       };
-      fence((SQ.x0 + SQ.x1) / 2, SQ.z0, SQ.x1 - SQ.x0, 0.14);
+      // Wide open gap on the north fence (z = SQ.z0) leading straight to the chairlift (x=120) & hill bottom
+      const nGap0 = 113, nGap1 = 132;
+      fence((SQ.x0 + nGap0) / 2, SQ.z0, nGap0 - SQ.x0, 0.14);
+      fence((nGap1 + SQ.x1) / 2, SQ.z0, SQ.x1 - nGap1, 0.14);
       fence((SQ.x0 + SQ.x1) / 2, SQ.z1, SQ.x1 - SQ.x0, 0.14);
       fence(SQ.x1, (SQ.z0 + SQ.z1) / 2, 0.14, SQ.z1 - SQ.z0);
       const gap = 7;
       const segL = (SQ.z1 - SQ.z0 - gap) / 2;
       fence(SQ.x0, SQ.z0 + segL / 2, 0.14, segL);
       fence(SQ.x0, SQ.z1 - segL / 2, 0.14, segL);
-      for (let x = SQ.x0; x <= SQ.x1 + 0.01; x += 3.8) { box(sq, x, 0, SQ.z0, 0.28, 1.25, 0.28, postM); box(sq, x, 0, SQ.z1, 0.28, 1.25, 0.28, postM); }
+      for (let x = SQ.x0; x <= SQ.x1 + 0.01; x += 3.8) {
+        if (x <= nGap0 + 0.2 || x >= nGap1 - 0.2) box(sq, x, 0, SQ.z0, 0.28, 1.25, 0.28, postM);
+        box(sq, x, 0, SQ.z1, 0.28, 1.25, 0.28, postM);
+      }
+      // Clean gate posts at edges of the north opening
+      box(sq, nGap0, 0, SQ.z0, 0.34, 1.5, 0.34, postM);
+      box(sq, nGap1, 0, SQ.z0, 0.34, 1.5, 0.34, postM);
       for (let z = SQ.z0; z <= SQ.z1 + 0.01; z += 3.8) { box(sq, SQ.x1, 0, z, 0.28, 1.25, 0.28, postM); if (Math.abs(z - XTREE.z) > gap / 2) box(sq, SQ.x0, 0, z, 0.28, 1.25, 0.28, postM); }
       // entrance arch "Happy New Year 2027"
       const ax = SQ.x0;
@@ -2205,7 +2243,14 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
       const posts = [];
       for (let x = SQ.x0; x <= SQ.x1 + 0.01; x += 7.6) posts.push([x, SQ.z0]);
       const gp = [];
-      for (let x = SQ.x0; x <= SQ.x1 + 0.01; x += 7.6) { box(sq, x, 0, SQ.z0, 0.3, 4.6, 0.3, postM); gp.push([x, 4.5, SQ.z0]); }
+      for (let x = SQ.x0; x <= SQ.x1 + 0.01; x += 7.6) {
+        if (x > nGap0 + 0.2 && x < nGap1 - 0.2) continue;
+        box(sq, x, 0, SQ.z0, 0.3, 4.6, 0.3, postM); gp.push([x, 4.5, SQ.z0]);
+      }
+      box(sq, nGap0, 0, SQ.z0, 0.32, 4.6, 0.32, postM);
+      box(sq, nGap1, 0, SQ.z0, 0.32, 4.6, 0.32, postM);
+      gp.push([nGap0, 4.5, SQ.z0], [nGap1, 4.5, SQ.z0]);
+      gp.sort((a, b) => a[0] - b[0]);
       garland(sq, gp, 0.6);
       const gp2 = [];
       for (let x = SQ.x0; x <= SQ.x1 + 0.01; x += 7.6) { box(sq, x, 0, SQ.z1, 0.3, 4.6, 0.3, postM); gp2.push([x, 4.5, SQ.z1]); }
@@ -2281,19 +2326,45 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
       const h = hillY((z0 + z1) / 2) + 0.05;
       box(hill, px, 0, (z0 + z1) / 2, 1.6, h + 0.02, z1 - z0 + 0.02, mat(s % 2 ? 0xc9a36b : 0xb98f55));
     }
-    // lift: posts + cable beside the path
-    const lx = HILL.x1 + 1.6;
-    for (const z of [HILL.bot + 2, (HILL.top + HILL.bot) / 2, HILL.top - 2]) {
-      box(hill, lx, 0, z, 0.4, hillY(z) + 4.5, 0.4, mat(0x555555));
+    // chairlift on the LEFT side of the hill (as seen from the Town Square looking north at the hill)
+    const lx = HILL.x0 - 2.0; // x = 120.0 (left of HILL.x0=122, clear of FIELD.x1=116)
+    for (const z of [HILL.bot + 3, (HILL.top + HILL.bot) / 2, HILL.top - 3]) {
+      box(hill, lx, 0, z, 0.42, hillY(z) + 4.5, 0.42, mat(0x555555));
+      // cross-arm supporting the cable
+      box(hill, lx, hillY(z) + 4.35, z, 1.4, 0.22, 0.24, mat(0x444444));
     }
     const cable = new THREE.Mesh(BOX, mat(0x333333));
-    cable.scale.set(0.08, 0.08, slopeLen); cable.rotation.x = ang;
+    cable.scale.set(0.08, 0.08, slopeLen + 6); cable.rotation.x = ang;
     cable.position.set(lx, HILL.H / 2 + 4.3, (HILL.top + HILL.bot) / 2); hill.add(cable);
+    // Empty circulating chair (backrest at +0.4 behind rider, faces -z uphill)
     ny.xliftChair = new THREE.Group();
-    box(ny.xliftChair, 0, -1.2, 0, 1.2, 0.15, 0.8, mat(0xe03131));
-    box(ny.xliftChair, 0, -1.2, -0.4, 1.2, 0.9, 0.1, mat(0xe03131));
-    box(ny.xliftChair, 0, -0.3, 0, 0.08, 1.0, 0.08, mat(0x333333));
+    box(ny.xliftChair, 0, -1.75, 0, 1.35, 0.14, 0.85, mat(0xe03131));
+    box(ny.xliftChair, 0, -1.25, 0.42, 1.35, 0.9, 0.1, mat(0xe03131));
+    box(ny.xliftChair, 0, -0.75, 0.42, 0.08, 1.5, 0.08, mat(0x333333));
     ny.xliftChair.position.set(lx, 4.3, HILL.bot + 2); hill.add(ny.xliftChair);
+    // Top station platform connected to the top of the hill
+    box(hill, lx, 0, HILL.top - 3, 3.6, HILL.H, 5.2, mat(0xdfeaf5));
+    box(hill, lx, HILL.H, HILL.top - 3, 3.6, 0.12, 5.2, mat(0x9c6b3b));
+    addPlat(lx, HILL.H + 0.06, HILL.top - 3, 3.6, 0.3, 5.2);
+    // Boarding platform at the bottom (left side, right through the north fence opening)
+    box(hill, lx, 0, HILL.bot + 3.2, 4.4, 0.18, 4.2, mat(0x9c6b3b));
+    box(hill, lx, 0.18, HILL.bot + 3.2, 4.0, 0.04, 3.8, mat(0xb8844f));
+    // Clear walkway from Town Square plaza (between Cafe & Souvenirs, curving to the boarding deck)
+    box(hill, 114.5, 0.02, -31.5, 3.4, 0.08, 15.0, mat(0x8c9aa8)); // north-south corridor from square plaza (z=-24..-39)
+    box(hill, 117.5, 0.02, -38.8, 9.0, 0.08, 3.4, mat(0x8c9aa8));  // connects corridor right to boarding deck (x=113..122)
+    box(hill, 120.0, 0.02, -40.2, 4.0, 0.08, 3.2, mat(0x8c9aa8));  // straight into the boarding platform
+    // Warm walkway lanterns flanking the entrance
+    for (const wx of [116.8, 123.2]) {
+      box(hill, wx, 0, -40.8, 0.2, 2.2, 0.2, mat(0x5c3a1d));
+      box(hill, wx, 2.2, -40.8, 0.38, 0.38, 0.38, basic(0xffdf7a));
+    }
+    // Bright "🚡 LIFT" sign at the boarding spot facing +Z toward the Town Square
+    const liftSignTex = makeTextTex(['🚡 LIFT', 'Ride to top!'], '#b71c2b', '#ffffff', '#ffd23a', 512, 160);
+    const liftSign = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ map: liftSignTex }));
+    liftSign.scale.set(3.4, 1.1, 0.16);
+    liftSign.position.set(lx - 2.3, 2.65, HILL.bot + 4.4);
+    hill.add(liftSign);
+    box(hill, lx - 2.3, 0, HILL.bot + 4.4, 0.22, 2.2, 0.22, mat(0x5c3a1d));
     // start banner at the top
     box(hill, HILL.x0 + 0.3, HILL.H, HILL.top - 5.5, 0.3, 4, 0.3, mat(0x6b4226));
     box(hill, HILL.x1 - 0.3, HILL.H, HILL.top - 5.5, 0.3, 4, 0.3, mat(0x6b4226));
@@ -2472,9 +2543,9 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
   }
 
   // ---------- sledding hill ----------
-  const nearHillTop = () => { const x = PLX(), z = PLZ(); return x > HILL.x0 - 1 && x < HILL.x1 + 3 && z > HILL.top - 6.5 && z < HILL.top + 3; };
-  const nearHillBottom = () => { const x = PLX(), z = PLZ(); return x > HILL.x0 - 2 && x < HILL.x1 + 4 && z >= HILL.bot - 0.5 && z < HILL.bot + 9; };
-  const onHillArea = () => { const x = PLX(), z = PLZ(); return x > HILL.x0 - 2 && x < HILL.x1 + 4 && z > HILL.top - 7 && z < HILL.bot + 9; };
+  const nearHillTop = () => { const x = PLX(), z = PLZ(); return x > HILL.x0 - 5 && x < HILL.x1 + 3 && z > HILL.top - 6.5 && z < HILL.top + 3; };
+  const nearHillBottom = () => { const x = PLX(), z = PLZ(); return x > HILL.x0 - 6 && x < HILL.x1 + 4 && z >= HILL.bot - 0.5 && z < HILL.bot + 10; };
+  const onHillArea = () => { const x = PLX(), z = PLZ(); return x > HILL.x0 - 6 && x < HILL.x1 + 4 && z > HILL.top - 7 && z < HILL.bot + 10; };
   function placeLocal(lx, y, lz) {
     const w = l2w(lx, lz);
     G.x = w.x; G.z = w.z; G.y = y; G.vx = 0; G.vy = 0; G.vz = 0;
@@ -2516,16 +2587,17 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     placeLocal(s.x + 0.0, 0.05, Math.min(HILL.bot + 4, s.z + 2));
   }
   // ---- chairlift (v55): a real ski chair that carries the player (sitting) + their tube ----
-  const LIFT_X = HILL.x1 + 1.6;
+  const LIFT_X = HILL.x0 - 2.0;
   const LIFT_SEAT = 2.55;          // chair seat height above the slope surface
   function makeRideChair() {
     const c = new THREE.Group();
     box(c, 0, LIFT_SEAT - 0.08, 0, 1.5, 0.14, 0.9, mat(0xe03131));
-    box(c, 0, LIFT_SEAT + 0.45, -0.45, 1.5, 0.95, 0.1, mat(0xe03131));
+    box(c, 0, LIFT_SEAT + 0.45, 0.45, 1.5, 0.95, 0.1, mat(0xe03131)); // backrest behind the rider (rider faces -z = uphill)
     for (const sx of [-0.78, 0.78]) box(c, sx, LIFT_SEAT + 0.25, 0, 0.08, 0.08, 0.9, mat(0x8d1b1b));
-    box(c, 0, LIFT_SEAT + 0.2, 0.42, 1.5, 0.07, 0.07, mat(0xcccccc)); // safety bar
-    box(c, 0, (LIFT_SEAT + 4.3) / 2 + 0.4, -0.45, 0.08, 4.3 - LIFT_SEAT + 0.2, 0.08, mat(0x333333));
-    box(c, 0, 4.25, -0.45, 0.3, 0.18, 0.3, mat(0x222222)); // grip on cable
+    box(c, 0, LIFT_SEAT + 0.2, -0.5, 1.5, 0.07, 0.07, mat(0xcccccc)); // safety bar in front
+    for (const sx of [-0.72, 0.72]) box(c, sx, LIFT_SEAT + 0.2, -0.25, 0.06, 0.06, 0.55, mat(0xcccccc)); // bar arms
+    box(c, 0, (LIFT_SEAT + 4.3) / 2 + 0.4, 0.45, 0.08, 4.3 - LIFT_SEAT + 0.2, 0.08, mat(0x333333));
+    box(c, 0, 4.25, 0.45, 0.3, 0.18, 0.3, mat(0x222222)); // grip on cable
     // tube carried under the chair
     const tb = tubeMesh(0x2f9e44); tb.position.set(0, LIFT_SEAT - 0.95, 0.1); tb.scale.setScalar(0.8); c.add(tb);
     box(c, 0, LIFT_SEAT - 0.5, 0.1, 0.06, 0.8, 0.06, mat(0x333333));
@@ -2583,16 +2655,18 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
       const z = liftZ(k);
       const surf = hillY(z);
       // sit on the chair: root at the chair seat (the sit pose folds the legs)
-      placeLocal(LIFT_X, surf + LIFT_SEAT, z + 0.02);
+      placeLocal(LIFT_X, surf + LIFT_SEAT, z);
       G.vy = 0;
       G.facing = st.rot ? Math.PI / 2 : Math.PI; // face uphill (-z local)
+      const pr = M.playerMesh && M.playerMesh()?.parent;
+      if (pr) { pr.position.set(G.x, G.y, G.z); pr.rotation.y = G.facing; }
       if (ny.rideChair) ny.rideChair.position.set(LIFT_X, surf, z);
       if (k >= 1) {
         ny.xlift = null; ny.liftRide = false;
         if (ny.rideChair) ny.rideChair.visible = false;
         const pm = M.playerMesh && M.playerMesh();
-        if (pm) clearTubeSitPose(pm);
-        placeLocal(laneX(1) + 2, HILL.H, HILL.top - 3);
+        if (pm) { clearLiftSitPose(pm); clearTubeSitPose(pm); }
+        placeLocal(laneX(0), HILL.H, HILL.top - 3);
         toast('🚡 You are at the top!');
         send({ t: 'nyr', a: 'xlf', on: 0 });
       }
@@ -2607,9 +2681,11 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
         const lp = w2l(r.root.position.x, r.root.position.z);
         ch.visible = true;
         ch.position.set(lp.x, r.root.position.y - LIFT_SEAT, lp.z);
+        r.root.rotation.y = st.rot ? Math.PI / 2 : Math.PI; // face uphill
       }
     }
     if (ny.xliftChair) {
+      ny.xliftChair.visible = !ny.liftRide;
       // empty chairs keep circulating on the cable
       const tt = (performance.now() / 4000) % 2;
       const k = tt < 1 ? tt : 2 - tt;

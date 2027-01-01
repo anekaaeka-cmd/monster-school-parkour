@@ -2156,6 +2156,7 @@ function respawnAtCheckpoint(silent) {
 
 function triggerWasted(reasonKey) {
   if (window.__mspAfk && window.__mspAfk.active) return; // AFK players are safe
+  if (window.__mspImmortal && window.__mspImmortal.blockWasted(reasonKey)) return; // Wither Immortal
   if (typeof Boss !== 'undefined' && (Boss.phase === 'intro' || Boss.phase === 'carry' || Boss.phase === 'victory')) return;
   if (G.state !== 'playing') return;
   G.state = 'wasted';
