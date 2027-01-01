@@ -744,9 +744,8 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
   function unmount() {
     st.active = false;
     endLie();
-    hideShock();
+    // v56: SHOCK works everywhere, so leaving Mars no longer hides the button or cancels the eyes
     if (rest.btn) rest.btn.classList.add('hidden');
-    if (shock.btn) shock.btn.classList.add('hidden');
   }
 
   function update(dt) {
@@ -942,7 +941,7 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
   // Pose applied right before render (game animation runs before this)
   function applyShockPose() {
     const pm = M.playerMesh && M.playerMesh();
-    if (!st.active || ctx.current !== 'mars' || !pm || shock.t <= 0 || G.state !== 'playing') {
+    if (!pm || shock.t <= 0 || G.state !== 'playing') {
       if (shock.group) shock.group.visible = false;
       return null;
     }
@@ -958,7 +957,7 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
   const remoteShock = new Map(); // remote record -> eyes group
   function applyRemoteShockPoses() {
     const restores = [];
-    if (!Coop || !Coop.remotes || !st.active || ctx.current !== 'mars') return restores;
+    if (!Coop || !Coop.remotes) return restores;
     Coop.remotes.forEach((r) => {
       let grp = remoteShock.get(r);
       const pm = r.mesh;
@@ -1023,8 +1022,8 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
   }
   function poseHook(prevHook, ...args) {
     if (prevHook) prevHook.apply(this, args);
-    if (!st.active || ctx.current !== 'mars') return;
-    const r1 = applyLiePose();
+    const onMars = st.active && ctx.current === 'mars';
+    const r1 = onMars ? applyLiePose() : null;
     const r2 = applyShockPose();
     const restores = [r1, r2, ...applyRemoteShockPoses()].filter(Boolean);
     if (restores.length) {
@@ -1036,5 +1035,24 @@ export function createMarsWorld(M, Coop, ctx, marsBunker, marsBoss) {
       };
     }
   };
+  // v56: SHOCK everywhere — keep the button, the timer and the render hook alive in every world.
+  {
+    let lastShockTick = performance.now();
+    const shockGlobalTick = (now) => {
+      requestAnimationFrame(shockGlobalTick);
+      let dt = (now - lastShockTick) / 1000; lastShockTick = now;
+      if (!(dt > 0)) dt = 0.016;
+      dt = Math.min(dt, 0.1);
+      try {
+        installHook();
+        ensureButtons();
+        if (shock.btn) shock.btn.classList.toggle('hidden', G.state !== 'playing');
+        // on Mars, marsWorld.update() already advances the timer
+        if (!(st.active && ctx.current === 'mars')) updateShock(dt);
+      } catch (e) { if (!shock.globalErr) { shock.globalErr = String(e); console.warn('shock', e); } }
+    };
+    requestAnimationFrame(shockGlobalTick);
+  }
+
   return { build, update, unmount, triggerShock, st, rest, shock, MARS_HALF, addBuiltLounger, addCampfire, removeCampfire };
 }

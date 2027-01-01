@@ -2,6 +2,7 @@
 // decorations, ice rink with skates + Santa hat, snow field (snowmen + snow castle),
 // timed events, and gifts. Loaded by js/village.js (no edits to other files).
 import * as THREE from '../vendor/three.module.js';
+import { isWinter } from './winter.js';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const MATS = new Map();
@@ -23,8 +24,8 @@ function box(parent, x, y, z, sx, sy, sz, m) {
 }
 
 // ---- areas in village-local coordinates (right side, behind the right-hand houses) ----
-export const RINK = { x0: 34, x1: 62, z0: -33, z1: -4.5 };    // 28 x 28.5 ice (~2x the old 20 x 20 area)
-export const FIELD = { x0: 34, x1: 58, z0: -62, z1: -34 };     // snow field
+export const RINK = { x0: 126, x1: 154, z0: -28, z1: 0.5 };   // 28 x 28.5 ice (2x size, in Winter Town Square)
+export const FIELD = { x0: 80, x1: 116, z0: -78, z1: -44 };   // snow field (in Winter Town Square)
 const inside = (a, x, z, pad = 0) => x > a.x0 - pad && x < a.x1 + pad && z > a.z0 - pad && z < a.z1 + pad;
 
 const LIGHT_COLS = [0xff3b3b, 0x3bff6a, 0x3b8bff, 0xffe03b, 0xff6ad5, 0x6af0ff];
@@ -385,44 +386,27 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
       box(d, sx, 0.9, archZ + 1.2, 1.05, 0.12, 1.05, mat(0xffffff));
     }
 
-    // Big New Year tree in the plaza (right side, between the street and the rink)
-    const plaza = new THREE.Group();
-    plaza.position.set(28.5, 0, -3.5);
-    d.add(plaza);
-    box(plaza, 0, 0.0, 0, 9, 0.06, 9, snowM);
-    pineTree(plaza, 0, 0, 1.5, true);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      giftBox(plaza, Math.cos(a) * 3.0, 0.06, Math.sin(a) * 3.0, GIFT_COLS[i % GIFT_COLS.length], i % 2 ? 0xffe066 : 0xffffff, 0.8 + (i % 3) * 0.15);
-    }
-    const plazaSign = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ map: makeTextTex(['🎄 NEW YEAR 2027 🎄', 'Rink ⛸️ · Snow field ⛄ →'], '#0f3d2e', '#ffffff', '#ffd23a', 512, 160) }));
-    plazaSign.scale.set(4.2, 1.3, 0.16);
-    plazaSign.position.set(-4.6, 2.0, 3.6);
-    plazaSign.rotation.y = Math.PI / 2;
-    plaza.add(plazaSign);
-    box(plaza, -4.6, 0, 3.6, 0.18, 1.5, 0.18, mat(0x6b4423));
-
-    // Wrapping table near the plaza
+    // Gift-Wrapping Table + Solo Snowman Pal inside the Winter Town Square (front plaza)
     const wt = new THREE.Group();
-    wt.position.set(27.5, 0, -8.2);
+    wt.position.set(92, 0, 2);
     d.add(wt);
-    box(wt, 0, 0, 0, 3.0, 1.0, 1.5, mat(0x8e5c2e));
-    box(wt, 0, 1.0, 0, 3.1, 0.08, 1.6, mat(0xd7263d));
-    giftBox(wt, -0.8, 1.08, 0, 0x2a9d8f, 0xffe066, 0.6);
-    giftBox(wt, 0.7, 1.08, 0.1, 0xf4a261, 0xffffff, 0.5);
+    box(wt, 0, 0, 0, 3.2, 1.0, 1.6, mat(0x8e5c2e));
+    box(wt, 0, 1.0, 0, 3.3, 0.08, 1.7, mat(0xd7263d));
+    giftBox(wt, -0.85, 1.08, 0, 0x2a9d8f, 0xffe066, 0.65);
+    giftBox(wt, 0.75, 1.08, 0.1, 0xf4a261, 0xffffff, 0.55);
     const wtSign = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ map: makeTextTex('🎁 WRAPPING TABLE', '#7a1f1f') }));
-    wtSign.scale.set(3.0, 0.7, 0.12);
-    wtSign.position.set(0, 2.6, -0.6);
+    wtSign.scale.set(3.2, 0.75, 0.12);
+    wtSign.position.set(0, 2.6, -0.65);
     wt.add(wtSign);
-    box(wt, -1.3, 1.08, -0.6, 0.12, 1.3, 0.12, mat(0x6b4423));
-    box(wt, 1.3, 1.08, -0.6, 0.12, 1.3, 0.12, mat(0x6b4423));
-    ny.wrapTable = { x: 27.5, z: -8.2 };
+    box(wt, -1.35, 1.08, -0.65, 0.12, 1.35, 0.12, mat(0x6b4423));
+    box(wt, 1.35, 1.08, -0.65, 0.12, 1.35, 0.12, mat(0x6b4423));
+    ny.wrapTable = { x: 92, z: 2 };
 
-    // Solo NPC friend: a snowman pal next to the wrapping table
-    const npc = snowmanMesh(0.9);
-    npc.position.set(25.0, 0, -6.2);
+    // Solo NPC friend: a snowman pal next to the wrapping table in Town Square
+    const npc = snowmanMesh(0.95);
+    npc.position.set(89.2, 0, 3.8);
     d.add(npc);
-    ny.npc = { x: 25.0, z: -6.2, mesh: npc, name: 'Snowman Pal' };
+    ny.npc = { x: 89.2, z: 3.8, mesh: npc, name: 'Snowman Pal' };
 
     buildRink(d);
     buildField(d);
@@ -497,14 +481,16 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     pineTree(g, FIELD.x1 - 1.5, FIELD.z0 + 1.5, 0.9, true);
     pineTree(g, FIELD.x1 - 1.5, FIELD.z1 - 1.5, 0.8, true);
 
-    // 3 snowballs to roll
+    // 3 snowballs to roll & stack into a real snowman
     ny.balls = [];
-    [[38, -40], [38, -48], [38, -56]].forEach(([x, z], i) => ny.balls.push(makeBall(g, x, z, i)));
+    ny.partialStacks = [];
+    ny.liftedBall = null;
+    [[86, -50], [86, -58], [86, -66]].forEach(([x, z], i) => ny.balls.push(makeBall(g, x, z, i)));
     ny.snowmen = [];
 
     // castle plot
     ny.castleGroup = new THREE.Group();
-    ny.castleGroup.position.set(51, 0, -48);
+    ny.castleGroup.position.set(106, 0, -62);
     g.add(ny.castleGroup);
     buildCastlePieces();
     ny.castle.progress = 0;
@@ -1294,29 +1280,154 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
   // ---------------- SNOW FIELD ----------------
   function fieldActive() { return inside(FIELD, PLX(), PLZ(), 0.5); }
 
-  function nearestBall() {
+  function nearestBall(exclude) {
     const px = PLX(), pz = PLZ();
     let best = null, bd = 1e9;
     for (const b of ny.balls) {
-      if (b.stacked) continue;
+      if (b.stacked || b === exclude) continue;
       const d = Math.hypot(px - b.x, pz - b.z) - b.r;
-      if (d < 1.6 && d < bd) { bd = d; best = b; }
+      if (d < 1.8 && d < bd) { bd = d; best = b; }
     }
     return best;
   }
 
+  function pickupBall(b) {
+    if (!b || b.stacked) return;
+    ny.heldBall = null;
+    ny.liftedBall = b;
+    sfx('jump');
+    toast('✋ Carrying snowball! Walk near a bigger ball and press ⬆️ PUT ON TOP.');
+  }
+
+  function dropLiftedBall() {
+    const b = ny.liftedBall;
+    if (!b) return;
+    const f = G.facing;
+    const fl = velToLocal(Math.sin(f), Math.cos(f));
+    b.x = Math.max(FIELD.x0 + b.r, Math.min(FIELD.x1 - b.r, PLX() + fl.x * (b.r + 0.8)));
+    b.z = Math.max(FIELD.z0 + b.r, Math.min(FIELD.z1 - b.r, PLZ() + fl.z * (b.r + 0.8)));
+    b.mesh.position.set(b.x, b.r + 0.05, b.z);
+    send({ t: 'nyr', a: 'ball', i: b.i, x: +b.x.toFixed(2), z: +b.z.toFixed(2), r: +b.r.toFixed(2) });
+    ny.liftedBall = null;
+  }
+
+  function findStackTarget(held) {
+    if (!held) return null;
+    const px = PLX(), pz = PLZ();
+    let best = null, bd = 3.6;
+    for (const ps of (ny.partialStacks || [])) {
+      const topR = ps.balls[ps.balls.length - 1].r;
+      if (held.r > topR + 0.04) continue;
+      const d = Math.hypot(px - ps.x, pz - ps.z);
+      if (d < bd) { bd = d; best = { kind: 'partial', ps, topR, topY: ps.topY, x: ps.x, z: ps.z }; }
+    }
+    for (const b of ny.balls) {
+      if (b.stacked || b === held) continue;
+      if (held.r > b.r + 0.04) continue;
+      const d = Math.hypot(px - b.x, pz - b.z);
+      if (d < bd) { bd = d; best = { kind: 'ball', ball: b, topR: b.r, topY: b.r * 2 + 0.05, x: b.x, z: b.z }; }
+    }
+    return best;
+  }
+
+  function applyStackOnTop(held, target, sendNet = true) {
+    if (!held || !target) return false;
+    if (held.r > target.topR + 0.04) {
+      toast('⛄ Top snowball must be smaller than the bottom ball! Roll the bottom one bigger.');
+      sfx('bounce');
+      return false;
+    }
+    if (target.kind === 'ball') {
+      const base = target.ball;
+      base.stacked = true;
+      held.stacked = true;
+      const y2 = base.r * 2 + held.r * 0.88 + 0.05;
+      held.x = base.x; held.z = base.z;
+      held.mesh.position.set(base.x, y2, base.z);
+      held.mesh.rotation.set(0, 0, 0);
+      const ps = { x: base.x, z: base.z, balls: [base, held], topY: y2 + held.r };
+      ny.partialStacks = ny.partialStacks || [];
+      ny.partialStacks.push(ps);
+      ny.liftedBall = null;
+      sfx('checkpoint');
+      const w = l2w(base.x, base.z);
+      burst(w.x, y2, w.z, 0xffffff, 12);
+      toast('⛄ 2 balls stacked! Put 1 smaller ball on top to finish the snowman!');
+      if (sendNet) send({ t: 'nyr', a: 'stack2', hi: held.i, bi: base.i, x: +base.x.toFixed(2), z: +base.z.toFixed(2), hr: +held.r.toFixed(2), br: +base.r.toFixed(2) });
+      return true;
+    } else if (target.kind === 'partial') {
+      const ps = target.ps;
+      held.stacked = true;
+      const balls3 = [...ps.balls, held];
+      ny.partialStacks = (ny.partialStacks || []).filter(p => p !== ps);
+      ny.liftedBall = null;
+      finishStackedSnowman(ps.x, ps.z, balls3, myId(), myName(), true);
+      if (sendNet) send({ t: 'nyr', a: 'snowman', x: +ps.x.toFixed(2), z: +ps.z.toFixed(2), rs: balls3.map(b => +b.r.toFixed(2)), by: myName() });
+      return true;
+    }
+    return false;
+  }
+
+  function finishStackedSnowman(x, z, balls, owner, ownerName, awardSelf = false) {
+    const sizes = balls.map(b => b.r || 0.5).sort((a, b) => b - a);
+    const s = Math.max(0.75, Math.min(1.55, (sizes[0] || 0.7) / 0.78));
+    balls.forEach(b => { if (b && b.mesh) { b.stacked = true; b.mesh.visible = false; } });
+    const m = snowmanMesh(s);
+    m.position.set(x, 0.05, z);
+    ny.fieldGroup.add(m);
+    const size = sizes.reduce((a, b) => a + b, 0) * s;
+    ny.snowmen.push({ mesh: m, x, z, size, owner, ownerName, balls });
+    ny.heldBall = null;
+    ny.liftedBall = null;
+    toast('⛄ Snowman complete! Face, arms & hat added! Size ' + size.toFixed(1));
+    sfx('checkpoint');
+    const w = l2w(x, z);
+    burst(w.x, 1.8, w.z, 0xffffff, 22);
+    if (awardSelf && ny.ev && ny.ev.id === 'contest') addScore(myId(), myName(), size, true);
+    const freeCnt = ny.balls.filter(b => !b.stacked).length;
+    if (freeCnt < 3 && ny.fieldGroup) {
+      const baseIdx = ny.balls.length;
+      [[86, -50], [86, -58], [86, -66]].forEach(([bx, bz], k) => {
+        ny.balls.push(makeBall(ny.fieldGroup, bx + (ny.snowmen.length % 3) * 2.5, bz, baseIdx + k));
+      });
+    }
+  }
+
+  function putBallOnTop() {
+    if (!ny.liftedBall) return false;
+    const target = findStackTarget(ny.liftedBall);
+    if (!target) { toast('⛄ Walk closer to a bigger snowball!'); return false; }
+    return applyStackOnTop(ny.liftedBall, target, true);
+  }
+
+  function stackSnowman() {
+    if (ny.liftedBall) return putBallOnTop();
+    toast('⛄ Pick up a smaller snowball and press ⬆️ PUT ON TOP near a bigger ball!');
+  }
+
+  function makeSnowman(x, z, balls, owner, ownerName) {
+    finishStackedSnowman(x, z, balls || [{ r: 0.9 }, { r: 0.65 }, { r: 0.45 }], owner, ownerName, false);
+  }
+
   function updateBalls(dt) {
     const px = PLX(), pz = PLZ();
+    if (ny.liftedBall) {
+      const b = ny.liftedBall;
+      const f = G.facing;
+      const fl = velToLocal(Math.sin(f), Math.cos(f));
+      b.x = px + fl.x * (b.r + 0.55);
+      b.z = pz + fl.z * (b.r + 0.55);
+      b.mesh.position.set(b.x, Math.max(1.25, (G.y || 0) + 1.25), b.z);
+      b.mesh.scale.set(b.r * 2, b.r * 2, b.r * 2);
+      return;
+    }
     if (ny.heldBall) {
       const b = ny.heldBall;
-      // push in front of the player
       const f = G.facing;
-      // facing is world yaw; convert forward to local
       const fw = { x: Math.sin(f), z: Math.cos(f) };
       const fl = velToLocal(fw.x, fw.z);
       const tx = px + fl.x * (b.r + 0.7), tz = pz + fl.z * (b.r + 0.7);
       const dx = tx - b.x, dz = tz - b.z;
-      const moved = Math.hypot(dx, dz);
       b.x += dx * Math.min(1, 10 * dt);
       b.z += dz * Math.min(1, 10 * dt);
       b.x = Math.max(FIELD.x0 + b.r, Math.min(FIELD.x1 - b.r, b.x));
@@ -1335,36 +1446,9 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     }
   }
 
-  function stackSnowman() {
-    const free = ny.balls.filter(b => !b.stacked);
-    if (free.length < 3) { toast('⛄ Need 3 snowballs!'); return; }
-    // all three must be close together
-    const c = { x: free.reduce((s, b) => s + b.x, 0) / 3, z: free.reduce((s, b) => s + b.z, 0) / 3 };
-    if (free.some(b => Math.hypot(b.x - c.x, b.z - c.z) > 4.5)) { toast('⛄ Push the 3 snowballs together first!'); return; }
-    makeSnowman(c.x, c.z, free, myId(), myName());
-    send({ t: 'nyr', a: 'snowman', x: +c.x.toFixed(2), z: +c.z.toFixed(2), by: myName() });
-  }
-
-  function makeSnowman(x, z, balls, owner, ownerName) {
-    const sizes = balls.map(b => b.r).sort((a, b) => b - a);
-    const s = Math.max(0.7, Math.min(1.6, (sizes[0] || 0.6) / 0.8));
-    balls.forEach(b => { b.stacked = true; b.mesh.visible = false; });
-    const m = snowmanMesh(s);
-    m.position.set(x, 0.05, z);
-    ny.fieldGroup.add(m);
-    const size = sizes.reduce((a, b) => a + b, 0) * s;
-    ny.snowmen.push({ mesh: m, x, z, size, owner, ownerName, balls });
-    ny.heldBall = null;
-    toast('⛄ Snowman built! Size ' + size.toFixed(1));
-    sfx('checkpoint');
-    const w = l2w(x, z);
-    burst(w.x, 1.5, w.z, 0xffffff, 20);
-    if (ny.ev && ny.ev.id === 'contest') addScore(myId(), myName(), size, true);
-  }
-
   // castle building
   function nearCastle() {
-    return Math.hypot(PLX() - 51, PLZ() + 48) < 8.5 && fieldActive();
+    return Math.hypot(PLX() - 106, PLZ() + 62) < 8.5 && fieldActive();
   }
   function builderRate(char) {
     // progress per game hour
@@ -1598,13 +1682,13 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     const s = ny.santa;
     if (!s) return;
     s.t += dt;
-    const z = 8 - s.t * 1.7;
-    s.g.position.set(-1 + Math.sin(s.t * 0.6) * 3, 13 + Math.sin(s.t * 1.3) * 0.6, z);
+    const z = 14 - s.t * 1.4;
+    s.g.position.set(104 + Math.sin(s.t * 0.6) * 8, 15 + Math.sin(s.t * 1.3) * 0.6, z);
     s.g.rotation.y = Math.PI;
     s.drop += dt;
-    if (s.drop > 1.6 && z > -84 && (!coopOn() || Coop.isHost)) {
+    if (s.drop > 1.6 && z > -46 && (!coopOn() || Coop.isHost)) {
       s.drop = 0;
-      const lx = -5 + Math.random() * 10, lz = z - 4 - Math.random() * 6;
+      const lx = 90 + Math.random() * 28, lz = z - 3 - Math.random() * 6;
       dropGift(lx, lz, ny.giftsDropped.length);
       send({ t: 'nyr', a: 'drop', x: +lx.toFixed(2), z: +lz.toFixed(2), i: ny.giftsDropped.length - 1 });
     }
@@ -1782,6 +1866,13 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     let desc = (it.ico || '🎁') + ' ' + (it.name || 'Gift');
     if (it.kind === 'hat') applyGiftHat(it.id);
     if (it.kind === 'color') applyGiftColor(it.id);
+    if (it.kind === 'food' && window.__mspWinter && window.__mspWinter.giveHandItem) {
+      const isDrink = /milkshake|smoothie|lemonade|chocolate|cocoa|latte|mocha|tea|coffee|juice/i.test((it.name || '') + ' ' + (it.id || ''));
+      window.__mspWinter.giveHandItem({ id: it.id, ico: it.ico || '🍽️', name: it.name || 'Treat', kind: 'food', drink: isDrink, col: isDrink ? 0xff9ec7 : 0xe68a5c, acc: 0xffffff });
+    }
+    if (it.kind === 'sticker' && Coop && Coop.showSticker) {
+      try { Coop.showSticker('d_' + it.id); } catch (e) {}
+    }
     popEl.innerHTML = '🎉 From ' + gf.from + ' 🎉<br>' + (it.kind === 'sticker' ? '<img src="stickers/' + it.id + '.png" style="height:70px;image-rendering:pixelated"><br>' : '') + desc + (ny.inbox.length ? '<br><small>' + ny.inbox.length + ' more gift(s)</small>' : '');
     popEl.classList.remove('hidden');
     clearTimeout(popEl._t);
@@ -1848,6 +1939,15 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
           if (free.length >= 3) makeSnowman(m.x, m.z, free.slice(0, 3), m.id, m.by);
           break;
         }
+        case 'stack2': {
+          const hb = ny.balls[m.hi], bb = ny.balls[m.bi];
+          if (hb && bb && !hb.stacked && !bb.stacked) {
+            hb.r = Number(m.hr) || hb.r; bb.r = Number(m.br) || bb.r;
+            bb.x = Number(m.x) || bb.x; bb.z = Number(m.z) || bb.z;
+            applyStackOnTop(hb, { kind: 'ball', ball: bb, topR: bb.r, topY: bb.r * 2 + 0.05, x: bb.x, z: bb.z }, false);
+          }
+          break;
+        }
         case 'castle': if (typeof m.p === 'number' && m.p > ny.castle.progress) { const wasDone = ny.castle.done; ny.castle.progress = Math.min(1, m.p); updateCastleVisual(); if (!wasDone && ny.castle.done) { toast('🏰 The snow castle is finished!'); sfx('checkpoint'); ny.building = false; } } break;
         case 'build': ny.castle.builders.set(m.id, m.on ? performance.now() : 0); ny.castle.builderChar.set(m.id, m.c); break;
         case 'throw': {
@@ -1886,11 +1986,21 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     if (ny.on && !ny.fall) b.push(['jump', '⛸️ JUMP', '']);
     if (inField || ny.on) b.push(['throw', '❄️ THROW', '']);
     if (inField) {
-      const nb = nearestBall();
-      if (ny.heldBall) b.push(['drop', '⚪ LET GO', '']);
-      else if (nb) b.push(['push', '⚪ PUSH SNOWBALL', '']);
+      if (ny.liftedBall) {
+        const tgt = findStackTarget(ny.liftedBall);
+        if (tgt) b.push(['puttop', '⬆️ PUT ON TOP', 'red']);
+        b.push(['droplift', '⬇️ DROP BALL', '']);
+      } else if (ny.heldBall) {
+        b.push(['liftball', '✋ LIFT BALL', 'red']);
+        b.push(['drop', '⚪ LET GO', '']);
+      } else {
+        const nb = nearestBall();
+        if (nb) {
+          b.push(['push', '⚪ ROLL BALL', '']);
+          b.push(['pickup', '✋ PICK UP', '']);
+        }
+      }
       const free = ny.balls.filter(x => !x.stacked);
-      if (free.length >= 3 && free.every(x => Math.hypot(x.x - free[0].x, x.z - free[0].z) < 6)) b.push(['stack', '⛄ MAKE SNOWMAN', 'red']);
       if (free.length < 3 && ny.snowmen.length) b.push(['reset', '🔄 NEW SNOWBALLS', '']);
       if (nearCastle() && !ny.castle.done) b.push(['build', ny.building ? '🏰 BUILDING… (tap to stop)' : '🏰 BUILD CASTLE', '']);
     }
@@ -1918,6 +2028,10 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     else if (a === 'throw') throwSnowball();
     else if (a === 'push') { ny.heldBall = nearestBall(); }
     else if (a === 'drop') ny.heldBall = null;
+    else if (a === 'pickup') { pickupBall(nearestBall()); }
+    else if (a === 'liftball') { pickupBall(ny.heldBall); }
+    else if (a === 'droplift') { dropLiftedBall(); }
+    else if (a === 'puttop') { putBallOnTop(); }
     else if (a === 'stack') stackSnowman();
     else if (a === 'reset') { ny.balls.forEach(b => { b.stacked = false; b.mesh.visible = true; b.r = 0.45; b.x = b.home.x; b.z = b.home.z; b.mesh.position.set(b.x, b.r, b.z); b.mesh.scale.set(0.9, 0.9, 0.9); }); }
     else if (a === 'build') { ny.building = !ny.building; send({ t: 'nyr', a: 'build', on: ny.building ? 1 : 0, c: myChar() }); }
@@ -1950,11 +2064,11 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
 
 
   // ================= BIG CHRISTMAS TREE + GIFTS, SLEDDING HILL (added later) =================
-  const XTREE = { x: 112, z: -16 };          // v55: centre of the New Year town square (yolochny gorodok)
-  const XFIRE = { x: 130, z: 2 };            // v55: fire pit moved to a side corner of the square
-  const TREE_SCALE = 3.4;                    // v55: 3-4x taller town-square tree
+  const XTREE = { x: 104, z: -16 };          // v56: centre of the Winter Town Square (yolochny gorodok)
+  const XFIRE = { x: 118, z: 4 };            // v56: fire pit moved to a side corner of the square
+  const TREE_SCALE = 3.2;                    // v56: giant town-square tree
   const XGIFT_COLS = [0xe03131, 0x2f9e44, 0x1c7ed6, 0xf59f00, 0xae3ec9, 0xf06595, 0x1098ad, 0xffd43b];
-  const HILL = { x0: 64, x1: 86, top: -104, bot: -50, H: 9, lanes: 4, laneW: 4.2, lx0: 65.6 };
+  const HILL = { x0: 122, x1: 144, top: -98, bot: -44, H: 9, lanes: 4, laneW: 4.2, lx0: 123.6 };
   const hillY = (z) => { const t = Math.max(0, Math.min(1, (HILL.bot - z) / (HILL.bot - HILL.top))); return t * HILL.H; };
   const laneX = (i) => HILL.lx0 + HILL.laneW * (i + 0.5);
   const laneOf = (x) => Math.max(0, Math.min(3, Math.floor((x - HILL.lx0) / HILL.laneW)));
@@ -1981,21 +2095,14 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
   function buildTreeAndHill(root) {
     const d = ny.decor;
     ny.xplats = [];
-    // extra ground: the village floor ends near local x ~ 70, so cover the tree + hill area
+    // v56: snowy ground covering the whole Winter Town Square + path + rink + hill + snow field + boss area
     {
-      const w = l2w(80, -52);
-      const gp = st.rot ? { x: w.x, y: 0, z: w.z, sx: 136, sy: 1, sz: 30, type: 'solid', nyHill: true }
-                        : { x: w.x, y: 0, z: w.z, sx: 30, sy: 1, sz: 136, type: 'solid', nyHill: true };
+      const w = l2w(118, -36);
+      const gp = st.rot ? { x: w.x, y: 0, z: w.z, sx: 148, sy: 1, sz: 102, type: 'solid', nyHill: true }
+                        : { x: w.x, y: 0, z: w.z, sx: 102, sy: 1, sz: 148, type: 'solid', nyHill: true };
       W.platforms.push(gp); ny.xplats.push(gp);
-      const gm = new THREE.Mesh(BOX, mat(0xe6d29b));
-      gm.scale.set(30, 1.0, 136); gm.position.set(80, -0.53, -52); d.add(gm);
-      // v55: extend the ground east for the New Year town square (x 95..146, z -46..16)
-      const w2 = l2w(120.5, -15);
-      const gp2 = st.rot ? { x: w2.x, y: 0, z: w2.z, sx: 62, sy: 1, sz: 51, type: 'solid', nyHill: true }
-                         : { x: w2.x, y: 0, z: w2.z, sx: 51, sy: 1, sz: 62, type: 'solid', nyHill: true };
-      W.platforms.push(gp2); ny.xplats.push(gp2);
-      const gm2 = new THREE.Mesh(BOX, mat(0xe6d29b));
-      gm2.scale.set(51, 1.0, 62); gm2.position.set(120.5, -0.53, -15); d.add(gm2);
+      const gm = new THREE.Mesh(BOX, mat(0xf0f6fc));
+      gm.scale.set(102, 1.0, 148); gm.position.set(118, -0.53, -36); d.add(gm);
     }
     const addPlat = (lx, ly, lz, sx, sy, sz) => {
       const w = l2w(lx, lz);
@@ -2064,9 +2171,9 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     ny.xflame = [fl1, fl2];
     ny.xfireLight = new THREE.PointLight(0xffa040, 1.2, 12); ny.xfireLight.position.set(XFIRE.x, 1.6, XFIRE.z); d.add(ny.xfireLight);
 
-    // ================= NEW YEAR TOWN SQUARE (yolochny gorodok) =================
+    // ================= WINTER TOWN SQUARE (yolochny gorodok) =================
     {
-      const SQ = { x0: 96, x1: 142, z0: -40, z1: 10 };
+      const SQ = { x0: 78, x1: 158, z0: -42, z1: 14 };
       const sq = new THREE.Group(); d.add(sq); ny.square = sq;
       // snow floor of the plaza
       box(sq, (SQ.x0 + SQ.x1) / 2, 0.0, (SQ.z0 + SQ.z1) / 2, SQ.x1 - SQ.x0, 0.05, SQ.z1 - SQ.z0, mat(0xf1f7ff));
@@ -2109,70 +2216,10 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
         garland(sq, [[XTREE.x, topY, XTREE.z], [cxp, 4.5, czp]], 1.2);
       }
 
-      // market stalls / kiosks
-      const stall = (x, z, rot, title, col) => {
-        const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; sq.add(g);
-        box(g, 0, 0, 0, 4.2, 1.3, 2.6, mat(0x9b6a3c));
-        box(g, 0, 1.3, 0.9, 4.4, 0.12, 1.0, mat(0xc08a50));
-        for (const sx of [-1.9, 1.9]) { box(g, sx, 0, -1.1, 0.18, 3.4, 0.18, postM); box(g, sx, 0, 1.2, 0.18, 3.0, 0.18, postM); }
-        // striped roof
-        for (let i = 0; i < 6; i++) box(g, -1.9 + i * 0.76 + 0.38, 3.0, 0, 0.76, 0.18, 3.4, mat(i % 2 ? 0xffffff : col));
-        const sign = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ map: makeTextTex(title, '#fff8e1', '#7a1f1f', '#d7263d', 512, 128) }));
-        sign.scale.set(3.4, 0.8, 0.1); sign.position.set(0, 2.45, 1.32); g.add(sign);
-        // goods on the counter
-        for (let i = 0; i < 4; i++) box(g, -1.4 + i * 0.9, 1.42, 0.9, 0.45, 0.4, 0.45, mat([0x6b3e1d, 0xf06595, 0xffd43b, 0x4dabf7][i]));
-        garland(g, [[-2.1, 3.0, 1.7], [2.1, 3.0, 1.7]], 0.3);
-        return g;
-      };
-      stall(104, -33, 0, '☕ HOT COCOA', 0xd7263d);
-      stall(112, -35, 0, '🍬 SWEETS', 0x2f9e44);
-      stall(120, -33, 0, '🧸 TOYS', 0x1c7ed6);
-
-      // ice sculptures
-      const iceM = new THREE.MeshLambertMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0.82, emissive: 0x2a6a90, emissiveIntensity: 0.2 });
-      // ice Creeper
-      {
-        const g = new THREE.Group(); g.position.set(124, 1, 0); sq.add(g); void 0;
-        box(sq, 124, 0.05, -2, 3.2, 0.6, 3.2, mat(0xdff4ff));
-        const b = new THREE.Mesh(BOX, iceM); b.scale.set(1.3, 2.2, 0.8); b.position.set(124, 0.65 + 1.1 + 0.5, -2); sq.add(b);
-        const h = new THREE.Mesh(BOX, iceM); h.scale.set(1.4, 1.4, 1.4); h.position.set(124, 0.65 + 2.2 + 1.2, -2); sq.add(h);
-        for (const [sx, sz] of [[-0.35, 0.35], [0.35, 0.35], [-0.35, -0.35], [0.35, -0.35]]) { const l = new THREE.Mesh(BOX, iceM); l.scale.set(0.55, 0.6, 0.55); l.position.set(124 + sx, 0.95, -2 + sz); sq.add(l); }
+      // v56: Real interactive Fair Stalls, Path with Candy Canes & Snowmen, Ice Sculptures, Benches & Ice Golem Boss
+      if (window.__mspWinter && window.__mspWinter.buildTownSquareExtras) {
+        window.__mspWinter.buildTownSquareExtras(d, V);
       }
-      // ice Steve
-      {
-        box(sq, 101, 0.05, 2, 3.0, 0.6, 3.0, mat(0xdff4ff));
-        const b = new THREE.Mesh(BOX, iceM); b.scale.set(1.1, 1.5, 0.6); b.position.set(101, 0.65 + 1.5 + 0.75, 2); sq.add(b);
-        const h = new THREE.Mesh(BOX, iceM); h.scale.set(1.0, 1.0, 1.0); h.position.set(101, 0.65 + 3.0 + 0.5, 2); sq.add(h);
-        for (const sx of [-0.3, 0.3]) { const l = new THREE.Mesh(BOX, iceM); l.scale.set(0.5, 1.5, 0.5); l.position.set(101 + sx, 0.65 + 0.75, 2); sq.add(l); }
-        for (const sx of [-0.8, 0.8]) { const a2 = new THREE.Mesh(BOX, iceM); a2.scale.set(0.45, 1.5, 0.45); a2.position.set(101 + sx, 0.65 + 1.5 + 0.75, 2); sq.add(a2); }
-      }
-
-      // small ice slide for kids
-      {
-        const sx0 = 133, sz0 = -30;
-        box(sq, sx0, 0, sz0 - 2.2, 2.4, 3.2, 1.6, mat(0xdff4ff)); // stairs block
-        const slide = new THREE.Mesh(BOX, iceM);
-        slide.scale.set(2.2, 0.25, 6.5);
-        slide.rotation.x = -Math.atan2(3.0, 6.0);
-        slide.position.set(sx0, 1.6, sz0 + 1.8);
-        sq.add(slide);
-        for (const s2 of [-1.15, 1.15]) {
-          const rail = new THREE.Mesh(BOX, mat(0xe3f6ff));
-          rail.scale.set(0.18, 0.45, 6.5); rail.rotation.x = slide.rotation.x;
-          rail.position.set(sx0 + s2, 1.85, sz0 + 1.8); sq.add(rail);
-        }
-        for (let i = 0; i < 4; i++) box(sq, sx0, 0, sz0 - 3.4 + i * 0.0, 2.2, 0.6 * (i + 1), 0.5, mat(0xd0eefc)), 0;
-      }
-
-      // benches
-      const bench = (x, z, rot) => {
-        const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rot; sq.add(g);
-        box(g, 0, 0.5, 0, 2.6, 0.14, 0.7, mat(0x9b6a3c));
-        box(g, 0, 0.64, -0.32, 2.6, 0.7, 0.12, mat(0x9b6a3c));
-        for (const sx of [-1.0, 1.0]) box(g, sx, 0, 0, 0.14, 0.5, 0.6, postM);
-      };
-      bench(104, -4, Math.PI / 2); bench(104, -28 + 6, Math.PI / 2);
-      bench(121, 4, Math.PI); bench(128, -8, -Math.PI / 2);
     }
 
     // ---- sledding hill with 4 lanes ----
@@ -2669,6 +2716,7 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
   // ---------------- LIFECYCLE ----------------
   function build(root) {
     ny.root = root;
+    if (!isWinter()) { cleanup(); return; }
     ny.built = true;
     ny.on = false; ny.fall = null; ny.gear = null;
     ny.heldBall = null; ny.building = false; ny.wrapped = null; ny.inbox = [];
@@ -2722,7 +2770,7 @@ export function createNyVillage(M, Coop, ctx, dayNight, V) {
     startEvent, endEvent,
     startFall,
     enterRink, exitRink,
-    stackSnowman,
+    stackSnowman, pickupBall, putBallOnTop, dropLiftedBall, findStackTarget,
     throwSnowball,
     openWrapModal, giveGift, openGift,
     localOf: () => ({ x: PLX(), z: PLZ() }),

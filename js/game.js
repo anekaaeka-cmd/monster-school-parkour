@@ -1,6 +1,7 @@
 // Monster School Infinite Parkour — 3D Roblox-Style Obby Overhaul
 const $ = (id) => document.getElementById(id);
 import * as THREE from '../vendor/three.module.js';
+import { initParkour2 } from './parkour2.js';
 
 /* ------------------------------------------------------------------ */
 /* Storage & Keybinds                                                  */
@@ -999,6 +1000,11 @@ function shadeHex(hex, amt) {
   return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
 }
 
+const THEME_CYCLE = [0, 5, 6, 4]; // School -> Nether -> End -> Winter (cycles every 10 stages)
+function themeBiomeForStage(stageId) {
+  return THEME_CYCLE[Math.floor(Math.max(0, (stageId || 1) - 1) / 10) % THEME_CYCLE.length];
+}
+
 const BIOMES = [
   { name: 0, sky: 0x7cc8f8, fog: 0x8ed2fa, sun: 0xfff6dd, hemi: 0xffffff,
     palette: [['#58c443', '#78e060'], ['#38a8ff', '#6cc5ff'], ['#ffd23f', '#ffe67a'], ['#ff6b6b', '#ff9999']],
@@ -1100,6 +1106,7 @@ function clearWorld() {
   W.occluders = [];
   W.cursor = { x: 0, y: 0, z: 0 };
   W.rng = mulberry32(worldSeed);
+  if (window.__mspParkour2 && window.__mspParkour2.clearWorld) window.__mspParkour2.clearWorld();
 }
 
 function addPlatform(group, stageId, x, y, z, sx, sy, sz, material, type = 'normal', extra = {}) {
@@ -1738,7 +1745,7 @@ function buildStartSigns(group, x, y, z) {
 
 function generateNextStage() {
   const stageId = W.nextStageId++;
-  const biomeIdx = Math.floor((stageId - 1) / 2) % BIOMES.length;
+  const biomeIdx = themeBiomeForStage(stageId);
   const biome = BIOMES[biomeIdx];
   const rnd = W.rng;
   const group = new THREE.Group();
@@ -1948,11 +1955,24 @@ function generateNextStage() {
     }
   }
 
+  // New obstacles, winter elements, secret chests & theme props (js/parkour2.js)
+  if (window.__mspParkour2 && window.__mspParkour2.extendStage) {
+    const ext = window.__mspParkour2.extendStage({
+      group, stageId, biomeIdx, biome, rnd, pickMat,
+      addPlatform, addCoin, addHazardStrip, addSweeper, cube, mat,
+      x, y, z, colorIdx
+    });
+    if (ext) { x = ext.x; y = ext.y; z = ext.z; colorIdx = ext.colorIdx; }
+  }
+
   // Stage-end Checkpoint platform!
   z -= 2.2 + 2.7;
   // Gently keep X from drifting too far
   x = x * 0.65;
-  addCheckpoint(group, stageId, x, y, z, false);
+  const cpPlat = addCheckpoint(group, stageId, x, y, z, false);
+  if (window.__mspParkour2 && window.__mspParkour2.decorateCheckpoint) {
+    window.__mspParkour2.decorateCheckpoint(group, cpPlat, stageId, biomeIdx);
+  }
   const cpX = x, cpY = y, cpZ = z;
   z -= 2.7;
 
@@ -1969,7 +1989,8 @@ function pruneOldStages(minStageToKeep) {
     worldGroup.remove(st.group);
     st.group.traverse(o => { if (o.userData && o.userData.merged) o.geometry.dispose(); });
     W.occluders = W.occluders.filter(o => { let q = o; while (q) { if (q === st.group) return false; q = q.parent; } return true; });
-    W.platforms = W.platforms.filter(p => p.bossArena || p.stage >= minStageToKeep);
+    W.platforms = W.platforms.filter(p => p.bossArena || p.pkBossArena || p.stage >= minStageToKeep);
+    if (window.__mspParkour2 && window.__mspParkour2.prune) window.__mspParkour2.prune(minStageToKeep);
     W.hazards = W.hazards.filter(h => h.stage >= minStageToKeep);
     W.sweepers = W.sweepers.filter(s => s.stage >= minStageToKeep);
     W.coins = W.coins.filter(c => c.stage >= minStageToKeep);
@@ -2023,6 +2044,7 @@ function setCharacter(name) {
   updateCharLabels();
   updateAbilityButtons();
   updateMenuStats();
+  if (window.__mspParkour2 && window.__mspParkour2.onCharacterChanged) window.__mspParkour2.onCharacterChanged();
 }
 
 const G = {
@@ -2836,6 +2858,7 @@ function useAbility() {
   else if (selected === 'Enderman') abTeleport();
   else if (selected === 'Zombie') startBottleFlip();
   else if (selected === 'Skeleton') abArrow();
+  if (window.__mspParkour2 && window.__mspParkour2.onPlayerAbility) window.__mspParkour2.onPlayerAbility(selected, selected === 'Ghast' ? 'fire' : (selected === 'Skeleton' ? 'arrow' : 'ability'));
   updateAbilityBtn();
 }
 
@@ -2923,8 +2946,10 @@ function update(dt, nowMs) {
   for (const p of W.platforms) {
     p.prevX = p.x; p.prevY = p.y; p.prevZ = p.z;
     if (p.type === 'moving') {
-      const off = Math.sin(time * p.moveSpeed + p.movePhase) * p.moveAmp;
+      const syncT = Date.now() / 1000;
+      const off = Math.sin(syncT * p.moveSpeed + p.movePhase) * p.moveAmp;
       if (p.moveAxis === 'x') p.x = p.baseX + off;
+      else if (p.moveAxis === 'y') p.y = p.baseY + off;
       else p.z = p.baseZ + off;
       p.mesh.position.set(p.x, p.y - p.sy / 2, p.z);
     } else if (p.type === 'crumble') {
@@ -3044,6 +3069,7 @@ function update(dt, nowMs) {
   // Carry by moving platform
   if (G.onGround && G.groundPlat && G.groundPlat.type === 'moving') {
     G.x += (G.groundPlat.x - G.groundPlat.prevX);
+    G.y += (G.groundPlat.y - G.groundPlat.prevY);
     G.z += (G.groundPlat.z - G.groundPlat.prevZ);
   }
 
@@ -3053,7 +3079,8 @@ function update(dt, nowMs) {
   const speedMul = (G.boostTimer > 0 ? 1.32 : 1.0) * (G.sizeMode === 2 && (selected === 'Slime' || selected === 'Herobrine') ? 1.2 : 1) * (G.sizeMode === 1 && (selected === 'Slime' || selected === 'Herobrine') ? 0.85 : 1);
   const targetSpeed = (sprinting ? RUN_SPEED : WALK_SPEED) * speedMul * (Hack.speed && hackUser() ? 2 : 1);
   const crouchSpeed = window.__mspCrouch ? window.__mspCrouch.speedMul() : 1; // crouch walk is slower (js/crouch.js)
-  const accel = G.onGround ? 18 : 11;
+  const onIce = G.onGround && G.groundPlat && (G.groundPlat.type === 'ice' || G.groundPlat.type === 'garland');
+  const accel = G.onGround ? (onIce ? 2.4 : 18) : 11;
   const tx = mv.x * targetSpeed * crouchSpeed;
   const tz = mv.z * targetSpeed * crouchSpeed;
   G.vx += (tx - G.vx) * Math.min(1, accel * dt);
@@ -3103,6 +3130,8 @@ function update(dt, nowMs) {
     // Creeper walks with normal grounded physics. The cute hop is visual only (animateCharacter).
   }
 
+  if (window.__mspParkour2 && window.__mspParkour2.beforePhysics) window.__mspParkour2.beforePhysics(dt, time);
+
   // Integrate & collide with platforms
   const prevY = G.y;
   G.x += G.vx * dt;
@@ -3148,7 +3177,7 @@ function update(dt, nowMs) {
           toast('🚩 CHECKPOINT! Stage ' + G.stage);
 
           // Update biome if changed
-          const newBiome = Math.floor((G.stage - 1) / 2) % BIOMES.length;
+          const newBiome = themeBiomeForStage(G.stage);
           if (newBiome !== G.biomeIdx) { G.biomeIdx = newBiome; showBiomeBanner(); }
           // Ensure 4 stages ahead exist & prune far behind
           while (W.nextStageId < G.stage + 4) generateNextStage();
@@ -3208,7 +3237,7 @@ function update(dt, nowMs) {
         AudioSys.sfx('checkpoint');
         spawnBurst(p.x, p.y + 1.5, p.z, 0x5eff7a, 24, 8);
         toast('🚩 CHECKPOINT! Stage ' + G.stage);
-        const newBiome = Math.floor((G.stage - 1) / 2) % BIOMES.length;
+        const newBiome = themeBiomeForStage(G.stage);
         if (newBiome !== G.biomeIdx) { G.biomeIdx = newBiome; showBiomeBanner(); }
         while (W.nextStageId < G.stage + 4) generateNextStage();
         pruneOldStages(Math.max(0, G.stage - 2));
@@ -3249,7 +3278,7 @@ function update(dt, nowMs) {
   }
 
   // Fall into void check
-  if (G.y < G.cp.y - 14 && !(typeof Boss !== 'undefined' && (Boss.inArena || Boss.phase === 'carry' || Boss.phase === 'intro' || Boss.phase === 'victory'))) {
+  if (G.y < G.cp.y - 14 && !(typeof Boss !== 'undefined' && (Boss.inArena || Boss.phase === 'carry' || Boss.phase === 'intro' || Boss.phase === 'victory')) && !(window.__mspParkour2 && window.__mspParkour2.inBossArena)) {
     triggerWasted('fell');
     return;
   }
@@ -3260,6 +3289,7 @@ function update(dt, nowMs) {
   // Keep the player always visible (after a checkpoint respawn the old blink could hide the character completely).
   if (player && !G.explode) player.visible = true;
 
+  if (window.__mspParkour2 && window.__mspParkour2.update) window.__mspParkour2.update(dt, time);
   animateCharacter(dt, time, true);
   applyBiomeColors(dt);
   updateCamera(dt, time);
@@ -3328,6 +3358,7 @@ function applyBiomeColors(dt) {
 const _camFocus = new THREE.Vector3(), _camWant = new THREE.Vector3(), _camDir = new THREE.Vector3();
 const _camRay = new THREE.Raycaster();
 function updateCamera(dt, time) {
+  if (window.__mspParkour2 && window.__mspParkour2.updateCamera && window.__mspParkour2.updateCamera(dt, time)) return;
   if (window.__mspCamSmooth) window.__mspCamSmooth(); // v53 zoom smoothing (js/camview.js)
   if (G.state === 'menu') {
     const a = Math.sin(time * 0.35) * 0.45;
@@ -4399,7 +4430,7 @@ function hackSkipStage() {
   G.x = best.x; G.y = best.y + 0.4; G.z = best.z;
   G.vx = 0; G.vy = 0; G.vz = 0;
   G.invulnTimer = Math.max(G.invulnTimer, 1.2);
-  const newBiome = Math.floor((G.stage - 1) / 2) % BIOMES.length;
+  const newBiome = themeBiomeForStage(G.stage);
   if (newBiome !== G.biomeIdx) { G.biomeIdx = newBiome; showBiomeBanner(); }
   while (W.nextStageId < G.stage + 4) generateNextStage();
   spawnBurst(G.x, G.y + 1, G.z, 0x33ff55, 30, 8);
@@ -4804,7 +4835,7 @@ function activateCheckpointPlatform(p) {
   if (G.stage > G.bestStage) { G.bestStage = G.stage; store.set('bestStage', G.bestStage); }
   AudioSys.sfx('checkpoint');
   toast('🚩 CHECKPOINT! Stage ' + G.stage);
-  const newBiome = Math.floor((G.stage - 1) / 2) % BIOMES.length;
+  const newBiome = themeBiomeForStage(G.stage);
   if (newBiome !== G.biomeIdx) { G.biomeIdx = newBiome; showBiomeBanner(); }
   while (W.nextStageId < G.stage + 4) generateNextStage();
   pruneOldStages(Math.max(0, G.stage - 2));
@@ -5228,6 +5259,11 @@ function skinMaterial(m, fx) {
   return c;
 }
 function applySkinToCharacter(ch, charName, skinOverride) {
+  const WSK = window.__mspWinterSkins;
+  if (WSK && ((skinOverride && skinOverride.id === 'winter') || (!skinOverride && WSK.isActiveFor(charName)))) {
+    WSK.apply(ch, charName);
+    return;
+  }
   const skin = skinOverride || equippedSkin(charName);
   ch.userData.skinId = skin.id;
   if (skin.fx === 'suit' && charName === 'Herobrine') {
@@ -7510,11 +7546,21 @@ window.__msp.setWorldSeed = (n) => { worldSeed = (n >>> 0) || 20261227; };
 window.__msp.getWorldSeed = () => worldSeed;
 window.__msp.playerMesh = () => player;
 window.__msp.makeCharacterWithSkin = (char, skinId) => {
+  const WSK = window.__mspWinterSkins;
+  const prevRm = WSK ? WSK.remoteMode : null;
+  if (WSK) WSK.remoteMode = (skinId === 'winter') ? 'winter' : 'normal';
   const prev = SkinState.equip[char];
   const want = skinList(char).find(s => s.id === skinId) ? skinId : 'classic';
   SkinState.equip[char] = want;
   try { return makeCharacter(char); }
-  finally { if (prev === undefined) delete SkinState.equip[char]; else SkinState.equip[char] = prev; }
+  finally {
+    if (prev === undefined) delete SkinState.equip[char]; else SkinState.equip[char] = prev;
+    if (WSK) WSK.remoteMode = prevRm;
+  }
+};
+window.__msp.refreshWinterSkin = () => {
+  previewCharName = null;
+  setCharacter(selected);
 };
 window.__msp.resetRun = (...a) => resetRun(...a);
 window.__msp.spinSkinBits = spinSkinBits;
@@ -7562,6 +7608,7 @@ window.__msp.bossDebug = {
 
 
 /* Init & Main Loop */
+initParkour2(window.__msp);
 setCharacter(selected);
 resetRun();
 applyLang();

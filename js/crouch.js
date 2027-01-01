@@ -300,3 +300,6 @@ function tick(now) {
   G.crouch = C.on;
 }
 requestAnimationFrame(tick);
+
+// v56: jump-to-stand-up + multi-touch button fix (js/comfort.js)
+import('./comfort.js').catch((e) => console.warn('comfort load failed', e));

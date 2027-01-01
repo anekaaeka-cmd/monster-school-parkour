@@ -2,6 +2,7 @@
 // Modular add-on for Monster School Infinite Parkour (zero edits to game.js)
 import * as THREE from '../vendor/three.module.js';
 import { createNyVillage } from './nyvillage.js';
+import { isWinter } from './winter.js';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 
@@ -2517,6 +2518,18 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
       stoveWorld: new THREE.Vector3(stoveW.x, 0, stoveW.z),
       tableTop,
       tableWorld: new THREE.Vector3(tableW.x, 0, tableW.z),
+      figSpots: (() => {
+        const big = !!def.isGhastHouse;
+        const k = big ? 1.7 : 1.0;
+        const shelfW = localToWorld(def, -(big ? 4.6 : 2.9), hd - wt - 0.55 * k);
+        const nightW = localToWorld(def, -hw + wt + 2.4 * k + 0.9, -hd + wt + 0.9);
+        const topFloorY = (def.floors - 1) * def.floorH;
+        return [
+          { key: def.id + ':table',      label: 'Dining Table', lx: tableW.x + 0.45, y: 0.94,             lz: tableW.z + 0.25, floorY: 0,         yaw: def.yaw },
+          { key: def.id + ':shelf',      label: 'Bookshelf',    lx: shelfW.x,        y: 1.45,             lz: shelfW.z,        floorY: 0,         yaw: def.yaw + Math.PI },
+          { key: def.id + ':nightstand', label: 'Nightstand',   lx: nightW.x,        y: topFloorY + 0.85, lz: nightW.z,        floorY: topFloorY, yaw: def.yaw }
+        ];
+      })(),
       leftLeaf, rightLeaf, leafW,
       doorOpen: 0,
       bounds: {
@@ -3109,9 +3122,13 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
 
   // Village ground material. Desert sand matching the school ground (arenas.js sand = 0xe6d29b).
   // Swap point for seasonal variants (e.g. snow): change the colours here only.
-  const VILLAGE_GROUND_COLORS = { ground: 0xe6d29b, accent: 0xd8bf80, edge: 0xd8bf80 };
+  function villageGroundColors() {
+    return isWinter()
+      ? { ground: 0xf0f6fc, accent: 0xddeaf7, edge: 0xc8dcf0 }
+      : { ground: 0xe6d29b, accent: 0xd8bf80, edge: 0xd8bf80 };
+  }
   function makeVillageGroundMaterial() {
-    return mat(VILLAGE_GROUND_COLORS.ground);
+    return mat(villageGroundColors().ground);
   }
 
   // ---- MAIN VILLAGE ARENA BUILDER ----
@@ -3127,6 +3144,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     st.bellAnims = []; st.nearBell = null;
     const platStart = W.platforms.length;
     const root = new THREE.Group();
+    st.root = root;
     root.position.set(st.ox, 0, st.oz);
     if (st.rot) root.rotation.y = -Math.PI / 2;
     g.add(root);
@@ -3161,7 +3179,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
 
     // Straight Village Road with stone curbs and dashed center line!
     const roadM = mat(0x464b54);
-    const curbM = mat(VILLAGE_GROUND_COLORS.edge); // sandstone path edges
+    const curbM = mat(villageGroundColors().edge); // sandstone or snow path edges
     const lineM = mat(0xffe066);
     const road = new THREE.Mesh(BOX, roadM);
     road.scale.set(7.6, 0.08, 102);
@@ -3198,7 +3216,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     }
 
     // Sandstone accent patches on the desert floor
-    const accentM = mat(VILLAGE_GROUND_COLORS.accent);
+    const accentM = mat(villageGroundColors().accent);
     for (let i = 0; i < 16; i++) {
       const ax = (i % 2 ? 1 : -1) * (8 + ((i * 7) % 14));
       const az = 4 - i * 6.3;
@@ -3283,9 +3301,13 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
       } else { p.x += st.ox; p.z += st.oz; }
     }
 
-    // New Year decorations + rink + snow field (js/nyvillage.js)
+    // New Year / Winter Town Square (only in Winter mode!)
     if (!ny) ny = createNyVillage(M, Coop, ctx, dayNight, api);
-    ny.build(g);
+    if (isWinter()) ny.build(g);
+    else ny.cleanup();
+    if (window.__mspWinter && window.__mspWinter.rebuildAllPlacedFigurines) {
+      window.__mspWinter.rebuildAllPlacedFigurines(api);
+    }
 
     // Spawn player at start of the village road looking down the line of houses
     if (!attached) {
@@ -3631,6 +3653,10 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     startCooking,
     closeModal,
     getState: () => st,
+    getHouses: () => st.houses,
+    getRoot: () => st.root,
+    localToWorld: (lx, lz) => (st.rot ? { x: st.ox - lz, z: st.oz + lx } : { x: st.ox + lx, z: st.oz + lz }),
+    worldToLocal: (wx, wz) => (st.rot ? { x: wz - st.oz, z: st.ox - wx } : { x: wx - st.ox, z: wz - st.oz }),
     ringDoorbell,
     openPeek,
     closePeek,

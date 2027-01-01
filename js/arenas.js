@@ -12,6 +12,7 @@ import { createDayNightSystem } from './daynight.js';
 import { createVillageSystem } from './village.js';
 import { createNewYearSystem } from './newyear.js';
 import { createEndWorld } from './endworld.js';
+import { initWinterMode, isWinter, applySchoolWinter } from './winter.js';
 
 export const ARENA_LIST = [
   { id: 'parkour', ico: '🏃', name: 'Parkour',        desc: 'Endless obby + bosses' },
@@ -270,6 +271,15 @@ export function initArenas(M, Coop) {
   const dayNight = createDayNightSystem(M, Coop, ctx);
   const village = createVillageSystem(M, Coop, ctx, dayNight);
   const newYear = createNewYearSystem(M, Coop, ctx);
+  const winter = initWinterMode(M, Coop, ctx, {
+    rebuildCurrent: () => {
+      if (ctx.current === 'school') {
+        const sx = G.x, sy = G.y, sz = G.z, sf = G.facing;
+        setArena('school');
+        G.x = sx; G.y = Math.max(0.25, sy); G.z = sz; G.facing = sf;
+      }
+    }
+  });
 
   // Inject Arena UI CSS
   if (!document.getElementById('msp-arena-style')) {
@@ -505,8 +515,8 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     scene.fog = new THREE.Fog(0x6ec3ff, 55, 165);
     addClouds(g, 24, 0xffffff, 14);
 
-    const sand = mat(0xe6d29b);
-    const sandstone = mat(0xd8bf80);
+    const sand = mat(isWinter() ? 0xf0f6fc : 0xe6d29b);
+    const sandstone = mat(isWinter() ? 0xdce8f4 : 0xd8bf80);
     const quartz = mat(0xf2f4f7);
     const brickMat = new THREE.MeshLambertMaterial({ map: makeBrickTex() });
     const tileMat = new THREE.MeshLambertMaterial({ map: makeTileTex() });
@@ -518,8 +528,9 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     // Wide desert floor
     addBox(g, 0, -1, 0, 110, 1, 110, sand, true);
 
-    // Cacti around desert
-    [[-16, 8], [18, 10], [-22, -6], [24, -8], [-12, 18], [14, 19]].forEach(([cx, cz], i) => {
+    // Cacti around desert (Normal mode only; Winter mode puts snowy pines + snowmen + garlands + indoor tree)
+    if (isWinter()) applySchoolWinter(g);
+    else [[-16, 8], [18, 10], [-22, -6], [24, -8], [-12, 18], [14, 19]].forEach(([cx, cz], i) => {
       const h = 2.6 + (i % 3) * 0.7;
       addBox(g, cx, 0, cz, 0.7, h, 0.7, cactusMat, true);
       addBox(g, cx + 0.6, h * 0.55, cz, 0.5, 0.45, 0.45, cactusMat);
@@ -1150,6 +1161,7 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     actionsEl.classList.add('hidden');
     badgeEl.classList.add('hidden');
     village.cleanup();
+    winter.cleanup();
     endWorld.unmount();
     dayNight.clearArenaBindings();
   }
@@ -2122,6 +2134,7 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     actionsEl.classList.toggle('in-touch', isTouch);
 
     if (ctx.current === 'school') {
+      if (winter.renderHudActions(actionsEl)) return;
       if (village.renderHudActions(actionsEl)) return;
       const nearVillager = Math.hypot(G.x - ctx.villagerPos.x, G.z - ctx.villagerPos.z) < 5.2;
       let html = '';
@@ -2278,6 +2291,7 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
       if (ctx.pvpHitCd > 0) ctx.pvpHitCd = Math.max(0, ctx.pvpHitCd - dt);
     }
     archUpdate(dt);
+    winter.update(dt);
   }
   // The arena tick runs in its own rAF, which may run AFTER the game rendered the frame.
   // Re-apply the rocket camera constraint right before rendering so the camera is never
@@ -2290,7 +2304,7 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
   };
   requestAnimationFrame(tick);
 
-  const api = { endWorld, ARENA_LIST, FOODS, ctx, marsBot, marsBunker, marsBoss, marsWorld, classroom, dayNight, village, newYear, setArena, refreshArenaPicker, takeRandomFood, eatHeldFood, shootArcheryArrow, pvpSwing, pvpTakeHit, pvpRematch };
+  const api = { winter, endWorld, ARENA_LIST, FOODS, ctx, marsBot, marsBunker, marsBoss, marsWorld, classroom, dayNight, village, newYear, setArena, refreshArenaPicker, takeRandomFood, eatHeldFood, shootArcheryArrow, pvpSwing, pvpTakeHit, pvpRematch };
   window.__mspArenas = api;
   return api;
 }

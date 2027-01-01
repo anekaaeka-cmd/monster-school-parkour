@@ -1,5 +1,22 @@
 // Mars Bot ("GPT") NPC, Remote Control, Wither HACK, Mars Rocks & Teacher Squish Gag
 import * as THREE from '../vendor/three.module.js';
+/* v55/v56: reusable self-build helper (exported for Mars + Winter mode). */
+export function createSelfBuildHelper(opts) {
+  const canBuild = opts.canBuild;
+  const kinds = opts.kinds;
+  const onBuild = opts.onBuild;
+  return {
+    allowed: () => !!canBuild(),
+    kinds: () => kinds,
+    build(kind, send = true) {
+      if (!canBuild()) return false;
+      if (!kinds.some(k => k.id === kind)) return false;
+      if (onBuild) return onBuild(kind, send) !== false;
+      return true;
+    }
+  };
+}
+
 
 const ROCK_MAT = new THREE.MeshLambertMaterial({ color: 0x9c4522 });
 const ROCK_DARK = new THREE.MeshLambertMaterial({ color: 0x6e2d14 });
@@ -640,21 +657,7 @@ export function createMarsBotSystem(M, Coop, ctx) {
   /* v55: reusable self-build helper. Wither Skeleton can build by himself (fast);
      other characters still need the hacked robot. A later Winter mode can reuse
      this for snow builds by passing its own kinds / builder check. */
-  function createSelfBuildHelper(opts) {
-    const canBuild = opts.canBuild;
-    const kinds = opts.kinds;
-    return {
-      allowed: () => !!canBuild(),
-      kinds: () => kinds,
-      build(kind, send = true) {
-        if (!canBuild()) return false;
-        if (!kinds.some(k => k.id === kind)) return false;
-        const spot = buildSpot(kind, 'player');
-        commandBuild(kind, spot.x, spot.z, send, spot.ry, true);
-        return true;
-      }
-    };
-  }
+  // Uses exported createSelfBuildHelper from top of module
   const BUILD_KINDS = [
     { id: 'pyramid', label: '🔺 Small Pyramid' },
     { id: 'wall', label: '🧱 Rock Wall' },
@@ -665,7 +668,11 @@ export function createMarsBotSystem(M, Coop, ctx) {
   ];
   const witherBuild = createSelfBuildHelper({
     canBuild: () => bot.active && ctx.current === 'mars' && myChar() === 'Wither Skeleton',
-    kinds: BUILD_KINDS
+    kinds: BUILD_KINDS,
+    onBuild: (kind, send) => {
+      const spot = buildSpot(kind, 'player');
+      commandBuild(kind, spot.x, spot.z, send, spot.ry, true);
+    }
   });
 
   function renderBuildMenu() {
@@ -902,7 +909,82 @@ export function createMarsBotSystem(M, Coop, ctx) {
     };
   }
 
+
+  // Shoulder / piggyback carry. Seat height follows the rider so tall skeletons sit on the shoulders
+  // and small ones (Slime) sit on top of the head instead of sinking into it.
+  function carrySeatY(mesh) {
+    // Feet stay above the bot head (top ~1.65) so hanging legs do not pass through it.
+    const ch = myChar();
+    if (ch === 'Slime') return 1.78;
+    if (ch === 'Enderman') return 2.05;
+    if (ch === 'Wither Skeleton') return 1.95;
+    return 1.86;
+  }
+  function carriedChar() {
+    if (bot.carryingId && bot.carryingId !== myId() && Coop && Coop.remotes && Coop.remotes.has(bot.carryingId)) {
+      const r = Coop.remotes.get(bot.carryingId);
+      if (r && r.char) return r.char;
+    }
+    return myChar();
+  }
+  function carryWaistY() {
+    const ch = carriedChar();
+    const seat = ch === 'Slime' ? 1.78 : ch === 'Enderman' ? 2.05 : ch === 'Wither Skeleton' ? 1.95 : 1.86;
+    const hip = ch === 'Slime' ? 0.35 : ch === 'Enderman' ? 1.25 : ch === 'Wither Skeleton' ? 0.98 : 0.78;
+    return seat + hip;
+  }
+  function setBotCarryArms(on, handY) {
+    if (!bot.mesh) return;
+    const ud = bot.mesh.userData;
+    for (const arm of [ud.armL, ud.armR]) {
+      if (!arm) continue;
+      const upper = arm.children[0];
+      const cuff = arm.children[1];
+      if (!upper || !cuff) continue;
+      if (!arm.userData.carryOrig) {
+        arm.userData.carryOrig = { uy: upper.position.y, usy: upper.scale.y, cy: cuff.position.y };
+      }
+      const o = arm.userData.carryOrig;
+      if (!on) {
+        upper.position.y = o.uy; upper.scale.y = o.usy; cuff.position.y = o.cy;
+        continue;
+      }
+      const baseLen = 0.48;
+      const need = Math.max(baseLen, (handY - 1.06) / 0.96);
+      const k = Math.min(4.2, need / baseLen);
+      upper.scale.y = o.usy * k;
+      upper.position.y = o.uy * k;
+      cuff.position.y = o.cy * k - 0.02;
+    }
+  }
+  function poseCarriedMesh(mesh) {
+    const parts = mesh && mesh.userData && mesh.userData.parts;
+    if (!parts) return;
+    // Legs hang down naturally, clear of the bot because the rider is lifted above its head.
+    if (parts.legs) parts.legs.forEach(l => { l.rotation.x = 0.08; l.rotation.z = 0; });
+    // Arms hang and rest a little inward, as if holding on.
+    if (parts.arms) parts.arms.forEach((a, i) => {
+      a.rotation.x = 0.12;
+      a.rotation.z = (i === 0 ? -0.12 : 0.12);
+    });
+  }
+  function installCarryPoseHook() {
+    if (installCarryPoseHook.done || !scene) return;
+    installCarryPoseHook.done = true;
+    const prev = scene.onBeforeRender;
+    scene.onBeforeRender = function (...args) {
+      if (prev) prev.apply(this, args);
+      if (!bot.active || !bot.carryingId) return;
+      if (bot.carryingId === myId()) poseCarriedMesh(M.playerMesh && M.playerMesh());
+      else if (Coop && Coop.remotes && Coop.remotes.has(bot.carryingId)) {
+        const r = Coop.remotes.get(bot.carryingId);
+        poseCarriedMesh(r.mesh || (r.root && r.root.children && r.root.children[0]));
+      }
+    };
+  }
+
   function update(dt) {
+    installCarryPoseHook();
     if (!bot.active || G.state !== 'playing') {
       actionsEl.classList.add('hidden');
       buildMenuEl.classList.add('hidden');
@@ -929,18 +1011,22 @@ export function createMarsBotSystem(M, Coop, ctx) {
     if (bot.throwCooldown > 0) bot.throwCooldown = Math.max(0, bot.throwCooldown - dt);
 
     if (bot.carryingId === myId()) {
-      bot.x = G.x; bot.z = G.z; bot.y = 0; bot.facing = G.facing;
-      G.y = 1.62; G.vy = 0; G.onGround = true;
+      // Overhead carry: the bot stays under the rider and lifts them above its head.
+      bot.x = G.x; bot.z = G.z;
+      bot.y = 0; bot.facing = G.facing;
+      G.y = carrySeatY(M.playerMesh && M.playerMesh());
+      G.vy = 0; G.onGround = true;
       playerRoot.position.set(G.x, G.y, G.z);
-      const p = M.playerMesh && M.playerMesh();
-      if (p && p.userData.parts && p.userData.parts.legs) {
-        p.userData.parts.legs.forEach(l => { l.rotation.x = -Math.PI * 0.42; });
-      }
+      poseCarriedMesh(M.playerMesh && M.playerMesh());
       bot.walkT += dt * Math.min(10, Math.hypot(G.vx || 0, G.vz || 0) * 1.4);
     } else if (bot.carryingId && Coop && Coop.remotes && Coop.remotes.has(bot.carryingId)) {
       const r = Coop.remotes.get(bot.carryingId);
-      bot.x += (r.root.position.x - bot.x) * Math.min(1, 8 * dt);
-      bot.z += (r.root.position.z - bot.z) * Math.min(1, 8 * dt);
+      const face = r.root.rotation.y || 0;
+      const tx = r.root.position.x;
+      const tz = r.root.position.z;
+      bot.x += (tx - bot.x) * Math.min(1, 8 * dt);
+      bot.z += (tz - bot.z) * Math.min(1, 8 * dt);
+      bot.facing = face;
       bot.walkT += dt * 5;
     } else if (bot.mode === 'follow') {
       let tx = G.x, tz = G.z;
@@ -967,9 +1053,16 @@ export function createMarsBotSystem(M, Coop, ctx) {
       ud.legL.rotation.x = sw;
       ud.legR.rotation.x = -sw;
       if (bot.carryingId) {
-        ud.armL.rotation.x = -Math.PI * 0.78;
-        ud.armR.rotation.x = -Math.PI * 0.78;
+        // Arms stretch straight up to the rider's waist, outside the body.
+        ud.armL.rotation.x = -Math.PI * 0.96;
+        ud.armR.rotation.x = -Math.PI * 0.96;
+        ud.armL.rotation.z = -0.08;
+        ud.armR.rotation.z = 0.08;
+        setBotCarryArms(true, carryWaistY());
       } else {
+        ud.armL.rotation.z = 0;
+        ud.armR.rotation.z = 0;
+        setBotCarryArms(false);
         ud.armL.rotation.x = -sw * 0.7;
         ud.armR.rotation.x = sw * 0.7;
       }
