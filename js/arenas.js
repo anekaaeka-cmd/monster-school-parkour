@@ -11,6 +11,7 @@ import { createClassroomSystem } from './classroom.js';
 import { createDayNightSystem } from './daynight.js';
 import { createVillageSystem } from './village.js';
 import { createNewYearSystem } from './newyear.js';
+import { createEndWorld } from './endworld.js';
 
 export const ARENA_LIST = [
   { id: 'parkour', ico: '🏃', name: 'Parkour',        desc: 'Endless obby + bosses' },
@@ -19,7 +20,8 @@ export const ARENA_LIST = [
   { id: 'village', ico: '🏘️', name: 'Village',        desc: 'Go to the village next to Monster School' },
   { id: 'mars',    ico: '🚀', name: 'Mars',           desc: 'Low-G, Mars Bot, rocket & rocks' },
   { id: 'pvp',     ico: '⚔️', name: 'PvP Arena',      desc: 'Cartoon POW! fights (Best of 3)' },
-  { id: 'archery', ico: '🏹', name: 'Archery Range',  desc: 'Red/white target (+50 bullseye)' }
+  { id: 'archery', ico: '🏹', name: 'Archery Range',  desc: 'Red/white target (+50 bullseye)' },
+  { id: 'end',     ico: '🟣', name: 'The End',          desc: 'End stone island, obsidian pillars & the Ender Dragon' }
 ];
 
 const FOODS = [
@@ -300,6 +302,7 @@ export function initArenas(M, Coop) {
   position:fixed;right:14px;bottom:14px;z-index:25;display:flex;flex-direction:column;gap:8px;align-items:flex-end;
 }
 #arenaActions.in-touch{bottom:206px;}
+@media (max-height:460px){#arenaActions.in-touch{bottom:144px;gap:4px;}#arenaActions .ar-btn{padding:5px 10px;font-size:11px;border-radius:10px;}}
 .ar-btn{
   padding:10px 15px;border-radius:14px;border:2px solid rgba(255,255,255,.35);
   font-weight:900;font-size:13px;cursor:pointer;color:#fff;
@@ -453,8 +456,8 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     const grid = document.getElementById('coopArenaGrid');
     const role = document.getElementById('coopArenaRole');
     if (!grid) return;
-    const canPick = !Coop || !Coop.active || Coop.isHost;
-    if (role) role.textContent = canPick ? '👑 Host picks for everyone' : '🔒 Host chooses arena';
+    const canPick = true; // v53: every player picks their own arena
+    if (role) role.textContent = '📍 Pick where YOU go';
     grid.innerHTML = '';
     ARENA_LIST.forEach(a => {
       const b = document.createElement('button');
@@ -1148,8 +1151,12 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     actionsEl.classList.add('hidden');
     badgeEl.classList.add('hidden');
     village.cleanup();
+    endWorld.unmount();
     dayNight.clearArenaBindings();
   }
+
+  const endWorld = createEndWorld(M, Coop, ctx);
+  ctx.setArena = (id, b) => setArena(id, b);
 
   function setArena(id, broadcast = false) {
     const wantVillage = id === 'village';
@@ -1189,6 +1196,7 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
       else if (def.id === 'mars') buildMars(ctx.arenaGroup);
       else if (def.id === 'pvp') buildPvp(ctx.arenaGroup);
       else if (def.id === 'archery') buildArchery(ctx.arenaGroup);
+      else if (def.id === 'end') endWorld.build(ctx.arenaGroup);
 
       G.vx = 0; G.vy = 0; G.vz = 0;
       G.cp = { x: G.x, y: G.y, z: G.z };
@@ -1200,9 +1208,8 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     refreshArenaPicker();
     updateArenaHud();
 
-    if (broadcast && Coop && Coop.active && Coop.send) {
-      Coop.send({ t: 'arena', id: Coop.id, a: def.id, eid: Coop.newEid() });
-    }
+    // v53: arenas are separate per player; the MAP picker only moves the player who uses it.
+    void broadcast;
   }
 
   /* ================================================================== */
@@ -1470,8 +1477,9 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
   }
 
   if (Coop && Coop.onPacketType) {
-    Coop.onPacketType('arena', (m) => { if (m.a && m.a !== ctx.current) setArena(m.a, false); });
-    Coop.onPacketType('hi', (m) => { if (m.ar && m.ar !== ctx.current && !Coop.isHost) setArena(m.ar, false); });
+    // v53: players move between arenas separately, so arena switches are no longer applied to others.
+    Coop.onPacketType('arena', () => {});
+    Coop.onPacketType('hi', () => {});
     Coop.onPacketType('food', (m) => {
       if (ctx.current !== 'school') return;
       const r = Coop.remotes && Coop.remotes.get(m.id);
@@ -1543,7 +1551,7 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     if (hudTick > 0.25) { hudTick = 0; updateArenaHud(); }
     dayNight.update(dt);
     if (G.state !== 'playing' || ctx.current === 'parkour') return;
-    const minSafeY = ctx.current === 'mars' ? -10 : -4;
+    const minSafeY = ctx.current === 'mars' ? -10 : ctx.current === 'end' ? -12 : -4;
     if (G.y < minSafeY) { G.x = G.cp.x; G.y = G.cp.y + 0.5; G.z = G.cp.z; G.vy = 0; }
     if (ctx.current === 'mars') {
       if (scene.background) scene.background.setHex(0xe88838);
@@ -1591,6 +1599,9 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
     if (ctx.current === 'newyear') {
       newYear.update(dt, now);
     }
+    if (ctx.current === 'end' || ctx.current === 'school' || ctx.current === 'village') {
+      endWorld.update(dt);
+    }
     if (ctx.current === 'pvp') {
       if (ctx.pvpHitCd > 0) ctx.pvpHitCd = Math.max(0, ctx.pvpHitCd - dt);
     }
@@ -1623,7 +1634,7 @@ body.msp-arena-mode #hint,body.msp-arena-mode #biomeBanner{display:none!importan
   };
   requestAnimationFrame(tick);
 
-  const api = { ARENA_LIST, FOODS, ctx, marsBot, marsBunker, marsBoss, marsWorld, classroom, dayNight, village, newYear, setArena, refreshArenaPicker, takeRandomFood, eatHeldFood, shootArcheryArrow, pvpSwing, pvpTakeHit, pvpRematch };
+  const api = { endWorld, ARENA_LIST, FOODS, ctx, marsBot, marsBunker, marsBoss, marsWorld, classroom, dayNight, village, newYear, setArena, refreshArenaPicker, takeRandomFood, eatHeldFood, shootArcheryArrow, pvpSwing, pvpTakeHit, pvpRematch };
   window.__mspArenas = api;
   return api;
 }

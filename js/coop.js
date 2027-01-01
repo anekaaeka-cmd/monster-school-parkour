@@ -6,6 +6,8 @@ import { MqttClient } from './net.js';
 import { initEmotes } from './emotes.js';
 import { initArenas } from './arenas.js';
 import { initLift } from './lift.js';
+import { initBand } from './band.js';
+import { initTpMenu } from './tpmenu.js';
 
 const TOPIC_PREFIX = 'msp-anisa-v1/';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no O/0/I/1
@@ -358,7 +360,6 @@ function init(M) {
   <button id="coopPill" class="hidden" type="button">👥 <span id="coopPillCode"></span> <span id="coopPillN">(1)</span></button>
 
   <div id="coopControls" class="hidden">
-    <button id="coopTp" type="button" title="TP TO FRIEND"><span>📍</span><small>TP</small></button>
     <button id="coopChatBtn" type="button" title="Stickers & chat"><span>💬</span></button>
   </div>
 
@@ -452,9 +453,10 @@ function init(M) {
       hideEl('coopSetup'); showEl('coopRoom'); hideEl('coopSetupStatus');
       $('coopCodeBig').textContent = Coop.code;
       const list = [{ id: Coop.id, name: myName(), char: myChar(), me: true }];
-      Coop.remotes.forEach(r => list.push({ id: r.id, name: r.name, char: r.char }));
+      Coop.remotes.forEach(r => list.push({ id: r.id, name: r.name, char: r.char, place: Coop.remotePlace(r) }));
+      list[0].place = Coop.myPlace();
       $('coopCount').textContent = '(' + list.length + '/' + MAX_PLAYERS + ')';
-      $('coopPlayers').innerHTML = list.map(p => '<div class="coop-player"><span class="coop-dot"></span><b>' + esc(p.name) + '</b><small>' + esc(p.char) + (p.me ? ' · YOU' : '') + '</small></div>').join('');
+      $('coopPlayers').innerHTML = list.map(p => '<div class="coop-player"><span class="coop-dot"></span><b>' + esc(p.name) + '</b><small>' + esc(p.char) + (p.me ? ' · YOU' : '') + (p.place ? ' · ' + esc(Coop.placeLabel(p.place)) : '') + '</small></div>').join('');
       $('coopPlay').textContent = (G.state === 'playing' || G.state === 'paused' || G.state === 'wasted') ? '▶ BACK TO GAME' : '▶ PLAY TOGETHER';
       if (Coop.status === 'connected') setStatus(list.length > 1 ? '✅ Connected! ' + (list.length - 1) + ' friend' + (list.length > 2 ? 's' : '') + ' here.' : '⏳ Waiting for your friend to join with this code...');
       else setStatus('📡 Connecting to the room...');
@@ -632,6 +634,9 @@ function init(M) {
     send({ t: 'hi', id: Coop.id, name: myName(), char: myChar(), skin: mySkin(), ar: Coop.getArena ? Coop.getArena() : 'parkour' });
   }
 
+  const ARENA_EVENTS = new Set(['bossDmg', 'bossStun', 'bossWin', 'pvpHit', 'pvpRound', 'pvpRematch', 'band', 'lift',
+    'nySnow', 'nySnowHit', 'nyGift', 'mars_boss', 'mbot', 'arrow', 'food', 'emote',
+    'class_disco', 'class_lesson', 'class_end', 'class_grade', 'class_sync_state', 'bunker_disco', 'end']);
   function onPacket(payload) {
     let m;
     try { m = JSON.parse(payload); } catch (e) { return; }
@@ -655,6 +660,7 @@ function init(M) {
       if (Coop.remotes.size >= MAX_PLAYERS - 1 && m.t !== 'hi') return;
       if (Coop.remotes.size >= MAX_PLAYERS - 1) return;
       r = createRemote(m);
+      if (typeof m.ar === 'string') r.ar = m.ar;
       Coop.remotes.set(m.id, r);
       refreshRoomView();
       if (m.t === 'hi') { sendHello(); M.toast('👋 ' + r.name + ' joined the room!'); }
@@ -671,6 +677,8 @@ function init(M) {
     if (m.t === 's') { applyState(r, m); return; }
     if (m.t === 'stk') { showSticker(r, m.s); addFeed({ who: r.name, sticker: m.s }); showStickerToast(r.name, m.s); return; }
     if (m.t === 'chat') { const txt = cleanChat(m.m); if (txt) { addFeed({ who: r.name, text: txt }); showChatBubble(r, txt); } return; }
+    // separate arenas (v53): arena events only involve players in the same arena
+    if (ARENA_EVENTS.has(m.t) && r && !Coop.sameArena(r)) { Coop.stats.arenaDropped = (Coop.stats.arenaDropped || 0) + 1; return; }
     if (m.t === 'bossDmg') { remoteBossDamage(m); return; }
     if (m.t === 'bossStun') { remoteBossStun(m); return; }
     if (m.t === 'bossWin') { remoteBossWin(m); return; }
@@ -764,6 +772,14 @@ function init(M) {
     if (m.sc && r.mesh) r.mesh.scale.setScalar(m.sc);
     r.flip = !!m.fl;
     r.crouch = !!m.ck; // crouch walking (js/crouch.js); missing on older clients = standing
+    if (typeof m.ar === 'string') r.ar = m.ar; // separate arenas (v53)
+    if (typeof m.pl === 'string') r.pl = m.pl;
+    // band dances (js/band.js): bd = leader id, br = role, bk = max players, bs = session, be = leader clock.
+    // Missing on older clients = not in a band.
+    r.bd = typeof m.bd === 'string' ? m.bd : '';
+    r.br = m.br | 0; r.bk = m.bk | 0; r.bs = typeof m.bs === 'string' ? m.bs : '';
+    if (typeof m.be === 'number') { r.bandBe = m.be; r.bandAt = performance.now(); }
+    if (window.__mspBand && window.__mspBand.noteLeaderClock) { try { window.__mspBand.noteLeaderClock(r, m); } catch (e) {} }
     // shock eyes (js/marsworld.js): sh = seconds left, sd = full duration, sn = trigger counter.
     // Older clients don't send these fields -> no shock eyes.
     if (typeof m.sh === 'number') {
@@ -797,7 +813,8 @@ function init(M) {
 
   function animateRemote(r, dt, time) {
     if (!r.hasPos) { r.root.visible = false; return; }
-    r.root.visible = G.state !== 'menu';
+    r.root.visible = G.state !== 'menu' && Coop.remoteVisible(r);
+    if (!r.root.visible) { r.tag.style.display = 'none'; if (r.sticker && r.sticker.sprite) r.sticker.sprite.visible = false; return; }
     const k = 1 - Math.exp(-dt * 14);
     const px = r.root.position.x, pz = r.root.position.z;
     r.root.position.x += (r.tx - px) * k;
@@ -1026,7 +1043,7 @@ function init(M) {
   renderFeed();
 
   /* ---------------- TP TO FRIEND ---------------- */
-  $('coopTp').onclick = () => tpToFriend();
+  if ($('coopTp')) $('coopTp').onclick = () => tpToFriend();
   function tpToFriend() {
     let best = null;
     Coop.remotes.forEach(r => { if (r.hasPos && (!best || r.lastSeen > best.lastSeen)) best = r; });
@@ -1035,8 +1052,24 @@ function init(M) {
       let bd = Infinity;
       Coop.remotes.forEach(r => { if (!r.hasPos) return; const d = Math.hypot(r.tx - G.x, r.tz - G.z); if (d < bd) { bd = d; best = r; } });
     }
+    // separate arenas: if nobody is here with me, go to a friend who is somewhere else
+    const here = [...Coop.remotes.values()].filter(r => r.hasPos && Coop.remoteVisible(r));
+    if (here.length) {
+      best = here[0];
+      let bd = Infinity;
+      for (const r of here) { const d = Math.hypot(r.tx - G.x, r.tz - G.z); if (d < bd) { bd = d; best = r; } }
+    } else {
+      const away = [...Coop.remotes.values()].filter(r => r.hasPos);
+      if (away.length) best = away.sort((a, b) => b.lastSeen - a.lastSeen)[0];
+    }
     if (!best) { M.toast('📍 No friend in the room yet!'); return; }
     if (G.state !== 'playing') return;
+    if (window.__mspAfk && window.__mspAfk.active) { try { window.__mspAfk.exit(false); } catch (e) {} }
+    // separate arenas (v53): go to the friend's arena first, then stand next to them
+    if (best.ar && !Coop.remoteVisible(best) && window.__mspTpMenu && window.__mspTpMenu.goLocal) {
+      const fp = Coop.remotePlace(best) || best.ar;
+      window.__mspTpMenu.goLocal(fp === 'classroom' || fp === 'village' ? fp : best.ar, true);
+    }
     const B = M.Boss;
     if (B && (B.phase === 'intro' || B.phase === 'carry' || B.phase === 'victory')) return;
     const stage = Math.max(1, best.stage || 1);
@@ -1128,6 +1161,30 @@ function init(M) {
     } catch (e) { return {}; }
   }
 
+  /* ---- separate arenas (v53): each player can be in a different arena ----
+     ar = arena id, pl = place (school / classroom / village inside the school arena).
+     Missing ar (older clients) = same arena as me. */
+  const PLACE_LABEL = { parkour: '🏃 Parkour', school: '🏫 School', classroom: '📚 Classroom', village: '🏘️ Village', newyear: '🎄 New Year school', mars: '🚀 Mars', pvp: '⚔️ PvP', archery: '🏹 Archery', end: '🟣 The End' };
+  function myArena() { try { return (Coop.getArena && Coop.getArena()) || 'parkour'; } catch (e) { return 'parkour'; } }
+  function placeFor(ar, x, z) {
+    if (ar === 'village') return 'village';
+    if (ar !== 'school') return ar;
+    if (x <= -3.4 && x >= -16.5 && z <= -2.5 && z >= -21) return 'classroom';
+    if (x >= 15.5) return 'village';
+    return 'school';
+  }
+  Coop.myArena = myArena;
+  Coop.myPlace = () => placeFor(myArena(), G.x, G.z);
+  Coop.placeLabel = (pl) => PLACE_LABEL[pl] || pl || '';
+  Coop.remotePlace = (r) => r.pl || (r.ar ? placeFor(r.ar, r.tx, r.tz) : null);
+  Coop.sameArena = (r) => {
+    if (!r || !r.ar) return true; // older client: assume same arena
+    const ra = r.ar === 'village' ? 'school' : r.ar;
+    return ra === myArena();
+  };
+  // School, Classroom and Village are one connected world, so friends there see each other.
+  Coop.remoteVisible = (r) => Coop.sameArena(r);
+
   function localPacket() {
     const p = M.playerMesh();
     return {
@@ -1136,6 +1193,8 @@ function init(M) {
       st: G.stage, cr: M.Boss && M.Boss.hasCrown ? 1 : 0,
       sc: r2(p ? p.scale.x : 1), fl: G.bottle ? 1 : 0,
       ck: G.crouch ? 1 : 0,
+      ar: myArena(), pl: Coop.myPlace(),
+      ...(window.__mspBand && window.__mspBand.packetFields ? window.__mspBand.packetFields() : {}),
       ...shockFields()
     };
   }
@@ -1192,9 +1251,57 @@ function init(M) {
   initEmotes(M, Coop);
   initArenas(M, Coop);
   initLift(M, Coop); // player pick-up (js/lift.js)
+  initBand(M, Coop); // band group dances (js/band.js)
+  initTpMenu(M, Coop); // universal TP location menu (js/tpmenu.js)
+
+  // ---- co-op memes (v53): a meme button pressed by one player is heard by everyone in the room ----
+  const MEME_COOLDOWN_MS = 1000;      // per player, light spam protection
+  let lastMemeSent = 0;
+  const lastMemeFrom = new Map();     // sender id -> time of last meme played
+  const memeLog = [];                // debug: memes received from friends
+  M.onLocalMemePress = (m) => {
+    if (!Coop.active || !Coop.client) return;
+    const now = performance.now();
+    if (now - lastMemeSent < MEME_COOLDOWN_MS) { Coop.stats.memeThrottled = (Coop.stats.memeThrottled || 0) + 1; return; }
+    lastMemeSent = now;
+    send({ t: 'meme', id: Coop.id, m, eid: newEid() });
+  };
+  function showMemeToast(who, m) {
+    let box = $('coopMemeToasts');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'coopMemeToasts';
+      box.style.cssText = 'position:fixed;z-index:41;left:0;right:0;top:58%;display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none';
+      document.body.appendChild(box);
+    }
+    const el = document.createElement('div');
+    el.className = 'toast-item coop-meme-toast';
+    el.style.transition = 'opacity .3s ease';
+    el.textContent = '🔊 ' + who + ': ' + m;
+    box.appendChild(el);
+    while (box.children.length > 3) box.removeChild(box.firstChild);
+    setTimeout(() => { el.style.opacity = '0'; }, 2400);
+    setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 2800);
+  }
+  Coop.onPacketType('meme', (m) => {
+    const label = typeof m.m === 'string' ? m.m : '';
+    if (!M.MEMES || !M.MEMES.includes(label)) return;
+    const now = performance.now();
+    const prev = lastMemeFrom.get(m.id) || 0;
+    if (now - prev < MEME_COOLDOWN_MS - 100) { Coop.stats.memeDropped = (Coop.stats.memeDropped || 0) + 1; return; }
+    lastMemeFrom.set(m.id, now);
+    const r = Coop.remotes.get(m.id);
+    const who = (r && r.name) || 'Friend';
+    let played = false;
+    try { played = !!M.playRemoteMeme(label, who); } catch (e) {}
+    showMemeToast(who, label);
+    memeLog.push({ from: who, m: label, played, muted: !!M.AudioSys.muted, voiceOn: !!M.voiceOn, at: Date.now() });
+    if (memeLog.length > 30) memeLog.shift();
+  });
 
   // debug/testing helpers
   Coop.debug = {
+    memeLog: () => memeLog.slice(),
     remotes: () => [...Coop.remotes.values()].map(r => ({ id: r.id, name: r.name, char: r.char, skin: r.skin, x: r.root.position.x, y: r.root.position.y, z: r.root.position.z, stage: r.stage, sticker: !!r.sticker })),
     platforms: () => W.platforms.filter(p => p.stage <= 1).map(p => [r2(p.x), r2(p.y), r2(p.z), p.stage, p.type]),
     sendSticker, tpToFriend, leaveRoom

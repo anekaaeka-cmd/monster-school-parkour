@@ -9,11 +9,13 @@ const DINO_BEST_KEY = 'msp_mars_dino_best_v1';
 // lit staircase descends underground to the bunker room (ceiling safely below y = -1.0 terrain).
 const BX = 14.5;
 const BY = -6.0;
-const BZ = -13.0;
-const BW = 10.0; // X: 9.5 .. 19.5
-const BD = 9.0;  // Z: -17.5 .. -8.5
+// v53: roomier bunker (~35% bigger footprint). The doorway stays at Z = -8.5 so the staircase still lines up;
+// the room grows backwards (-Z) and to both sides.
+const BW = 13.5; // X: 7.75 .. 21.25 (was 10)
+const BD = 12.2; // Z: -20.7 .. -8.5 (was 9)
 const BH = 4.4;  // Y: -6.0 .. -1.6
-const DOOR_Z = BZ + BD / 2; // -8.5 (underground inner double doors facing +Z)
+const DOOR_Z = -8.5; // underground inner double doors facing +Z (unchanged)
+const BZ = DOOR_Z - BD / 2; // -14.6
 const DOOR_HALF = 1.55;     // doorway X: 12.95 .. 16.05
 const DOOR_H = 3.1;
 

@@ -20,7 +20,7 @@ const DEFAULT_KEYS = {
   ability: 'KeyE',
   bottle: 'KeyF',
   flyDown: 'KeyC',
-  flyToggle: 'KeyV',
+  flyToggle: 'KeyR',
   block: 'KeyQ',
   memes: 'KeyB',
   checkpoint: 'Home',
@@ -47,6 +47,7 @@ const KEY_LABELS = {
   pause: 'Pause Menu'
 };
 let keybinds = Object.assign({}, DEFAULT_KEYS, store.get('keybinds', {}));
+if (keybinds.flyToggle === 'KeyV') keybinds.flyToggle = 'KeyR'; // V is now the 1st/3rd person view toggle
 function saveKeybinds() { store.set('keybinds', keybinds); }
 function prettyKey(code) {
   if (!code) return '?';
@@ -3123,7 +3124,7 @@ function update(dt, nowMs) {
         G.y = p.y;
         G.vy = 0;
         G.onGround = true;
-        G.groundPlat = p;
+        G.groundPlat = p.plat || p;
 
         if (p.type === 'bounce') {
           G.vy = p.bouncePower || 18.5;
@@ -3327,6 +3328,7 @@ function applyBiomeColors(dt) {
 const _camFocus = new THREE.Vector3(), _camWant = new THREE.Vector3(), _camDir = new THREE.Vector3();
 const _camRay = new THREE.Raycaster();
 function updateCamera(dt, time) {
+  if (window.__mspCamSmooth) window.__mspCamSmooth(); // v53 zoom smoothing (js/camview.js)
   if (G.state === 'menu') {
     const a = Math.sin(time * 0.35) * 0.45;
     camera.position.set(Math.sin(a) * 5.2, 2.7, Math.cos(a) * 5.2 + 0.6);
@@ -3405,7 +3407,7 @@ function updateFooterHint() {
     $('menuFoot').textContent = 'Phone: Left joystick to move anywhere · Drag screen to rotate camera · Right buttons: Jump, Run, Ability, Bottle Flip';
   } else {
     $('menuFoot').textContent =
-      `Move: ${prettyKey(keybinds.forward)}${prettyKey(keybinds.left)}${prettyKey(keybinds.back)}${prettyKey(keybinds.right)} / Arrows · Jump: ${prettyKey(keybinds.jump)} · Ability: ${prettyKey(keybinds.ability)} · Bottle Flip: ${prettyKey(keybinds.bottle)} · Fly down: ${prettyKey(keybinds.flyDown)} · Checkpoint: ${prettyKey(keybinds.checkpoint)} · Zoom: ${prettyKey(keybinds.zoomIn)}/${prettyKey(keybinds.zoomOut)} · Pause: ${prettyKey(keybinds.pause)}`;
+      `Move: ${prettyKey(keybinds.forward)}${prettyKey(keybinds.left)}${prettyKey(keybinds.back)}${prettyKey(keybinds.right)} / Arrows · Jump: ${prettyKey(keybinds.jump)} · Ability: ${prettyKey(keybinds.ability)} · Bottle Flip: ${prettyKey(keybinds.bottle)} · Fly: ${prettyKey(keybinds.flyToggle)} · Fly down: ${prettyKey(keybinds.flyDown)} · Checkpoint: ${prettyKey(keybinds.checkpoint)} · Zoom: ${prettyKey(keybinds.zoomIn)}/${prettyKey(keybinds.zoomOut)} · Pause: ${prettyKey(keybinds.pause)}`;
   }
 }
 
@@ -3416,7 +3418,7 @@ function showHint() {
     el.textContent = 'Joystick: move 360° · Drag screen: rotate camera · ▲ Jump · 🍾 Bottle Flip';
   } else {
     el.textContent =
-      `${prettyKey(keybinds.forward)}${prettyKey(keybinds.left)}${prettyKey(keybinds.back)}${prettyKey(keybinds.right)} move · ${prettyKey(keybinds.jump)} jump · ${prettyKey(keybinds.ability)} ability · ${prettyKey(keybinds.bottle)} bottle flip · Drag mouse: camera · ${prettyKey(keybinds.checkpoint)} checkpoint · ${prettyKey(keybinds.zoomIn)}/${prettyKey(keybinds.zoomOut)} zoom · ${prettyKey(keybinds.pause)} pause`;
+      `${prettyKey(keybinds.forward)}${prettyKey(keybinds.left)}${prettyKey(keybinds.back)}${prettyKey(keybinds.right)} move · ${prettyKey(keybinds.jump)} jump · ${prettyKey(keybinds.ability)} ability · ${prettyKey(keybinds.bottle)} bottle flip · ${prettyKey(keybinds.flyToggle)} fly · Drag mouse: camera · ${prettyKey(keybinds.checkpoint)} checkpoint · ${prettyKey(keybinds.zoomIn)}/${prettyKey(keybinds.zoomOut)} zoom · ${prettyKey(keybinds.pause)} pause`;
   }
   show('hint');
   clearTimeout(hintTimer);
@@ -3727,9 +3729,13 @@ MEMES.forEach(m => {
   b.onclick = () => {
     closeOverlay('memes');
     playMeme(m);
+    if (onLocalMemePress) { try { onLocalMemePress(m); } catch (e) {} }
   };
   $('memeList').appendChild(b);
 });
+
+// Co-op meme sync (js/coop.js): called when THIS player presses a meme button.
+let onLocalMemePress = null;
 
 let speechTimer = null;
 function playMeme(m) {
@@ -3761,6 +3767,28 @@ function playMeme(m) {
       speechSynthesis.speak(u);
     } catch (e) {}
   }
+}
+// Plays a meme sent by a friend in the co-op room: sound + speech bubble with THEIR name.
+// Returns true if the sound was played (false when muted / meme voice is off).
+function playRemoteMeme(m, who) {
+  if (!MEMES.includes(m)) return false;
+  AudioSys.init();
+  if (m.includes('OMG') || m.includes('GAWD')) bulgeEyes();
+  $('speechText').textContent = m;
+  $('speechWho').textContent = (who || 'Friend') + ':';
+  show('speech');
+  clearTimeout(speechTimer);
+  speechTimer = setTimeout(() => hide('speech'), m.includes('(2)') ? 9800 : 2600);
+  if (m === 'TRIGGER') {
+    document.body.classList.remove('triggered-fx');
+    void document.body.offsetWidth;
+    document.body.classList.add('triggered-fx');
+    setTimeout(() => document.body.classList.remove('triggered-fx'), 1200);
+  }
+  let played = false;
+  if (voiceOn && ClipBank.files[m]) played = ClipBank.play(ClipBank.files[m], 1);
+  if (played) AudioSys.duckMusic(m.includes('(2)') ? 9000 : 2800);
+  return played && !AudioSys.muted;
 }
 let bulgeTimer = null;
 let eyesBulged = false;
@@ -3943,10 +3971,7 @@ canvasEl.addEventListener('pointermove', (e) => {
 const endCam = (e) => { if (e.pointerId === G.camPointerId) G.camPointerId = null; };
 canvasEl.addEventListener('pointerup', endCam);
 canvasEl.addEventListener('pointercancel', endCam);
-canvasEl.addEventListener('wheel', (e) => {
-  if (G.state !== 'playing') return;
-  G.camDist = Math.max(5.5, Math.min(18, G.camDist + Math.sign(e.deltaY) * 0.9));
-}, { passive: true });
+// Mouse-wheel zoom is handled by js/camview.js (v53: smooth zoom + first person).
 
 /* Keyboard Controls (WASD, Arrows, Home/PageUp/PageDown/End, + Custom Rebinding!) */
 window.addEventListener('keydown', (e) => {
@@ -3989,7 +4014,8 @@ window.addEventListener('keydown', (e) => {
     if (G.state === 'playing' && hackUser()) toggleHackMenu();
     return;
   }
-  if (code === keybinds.flyToggle) {
+  if (code === keybinds.flyToggle && !(code === 'KeyV' && G.state === 'playing')) {
+    // v53: V switches 1st / 3rd person (js/camview.js). Fly stays on the FLY button.
     if (G.state === 'playing') toggleFly();
     return;
   }
@@ -4006,10 +4032,12 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (code === keybinds.zoomIn) {
+    if (window.__mspCam) { window.__mspCam.zoomBy(-1.4); return; }
     G.camDist = Math.max(5.5, G.camDist - 1.4);
     return;
   }
   if (code === keybinds.zoomOut) {
+    if (window.__mspCam) { window.__mspCam.zoomBy(1.4); return; }
     G.camDist = Math.min(18, G.camDist + 1.4);
     return;
   }
@@ -4620,7 +4648,7 @@ $('sizePicker').querySelectorAll('button').forEach(b => {
 const TP = { active: false, rings: [], hover: null, down: null };
 const tpRay = new THREE.Raycaster();
 const tpNdc = new THREE.Vector2();
-const TP_RANGE = 45;
+const TP_RANGE = 60; // any visible spot within 60 units (v53)
 
 function tpUser() { return selected === 'Enderman' || selected === 'Herobrine'; }
 function validTpPlatform(p) {
@@ -4635,7 +4663,7 @@ function ensureTpBanner() {
   b = document.createElement('div');
   b.id = 'tpBanner';
   b.className = 'hidden';
-  b.innerHTML = '<span>🟣 TAP A BLOCK OR CHECKPOINT TO TELEPORT</span><button id="tpCancel">✖ CANCEL</button>';
+  b.innerHTML = '<span>🟣 TAP WHERE TO TELEPORT</span><button id="tpCancel">✖ CANCEL</button>';
   document.body.appendChild(b);
   b.querySelector('#tpCancel').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); cancelTeleportTarget(); });
   const st = document.createElement('style');
@@ -4675,7 +4703,7 @@ function startTeleportTarget() {
   AudioSys.init();
   AudioSys.sfx('click');
   const bn = ensureTpBanner();
-  bn.querySelector('span').textContent = '🟣 TAP A BLOCK TO TELEPORT';
+  bn.querySelector('span').textContent = '🟣 TAP WHERE TO TELEPORT';
   bn.classList.remove('hidden');
   TP.hintWasVisible = !$('hint').classList.contains('hidden');
   hide('hint');
@@ -4692,33 +4720,78 @@ function cancelTeleportTarget() {
   if (TP.hintWasVisible && G.state === 'playing') show('hint');
   TP.hintWasVisible = false;
 }
+// Ray vs axis-aligned box (platform colliders: top at p.y, height p.sy). Returns distance or -1.
+function tpRayBox(o, d, p) {
+  const sy = p.sy || 1;
+  const min = [p.x - p.sx / 2, p.y - sy, p.z - p.sz / 2];
+  const max = [p.x + p.sx / 2, p.y, p.z + p.sz / 2];
+  const oo = [o.x, o.y, o.z], dd = [d.x, d.y, d.z];
+  let t0 = 0, t1 = Infinity;
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(dd[i]) < 1e-9) { if (oo[i] < min[i] || oo[i] > max[i]) return -1; continue; }
+    let a = (min[i] - oo[i]) / dd[i], b = (max[i] - oo[i]) / dd[i];
+    if (a > b) { const tmp = a; a = b; b = tmp; }
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+    if (t0 > t1) return -1;
+  }
+  return t0;
+}
+function tpUsable(p) {
+  if (!p || p.taken) return false;
+  if (p.mesh && !p.mesh.visible && p.type !== 'solid') return false;
+  if (p.type === 'crumble' && p.crumbleState === 'gone') return false;
+  return !!(p.sx && p.sz);
+}
+// Landing spot for a tap anywhere: { x, y, z, plat, tooFar } or null when nothing was hit.
 function pickTeleportTarget(clientX, clientY) {
   const rect = renderer.domElement.getBoundingClientRect();
   tpNdc.set(((clientX - rect.left) / rect.width) * 2 - 1, -(((clientY - rect.top) / rect.height) * 2 - 1));
   tpRay.setFromCamera(tpNdc, camera);
-  const meshes = [];
-  const byMesh = new Map();
+  const o = tpRay.ray.origin, d = tpRay.ray.direction;
+  let best = null, bestT = Infinity;
   for (const p of W.platforms) {
-    if (!validTpPlatform(p)) continue;
-    meshes.push(p.mesh);
-    byMesh.set(p.mesh, p);
+    if (!tpUsable(p)) continue;
+    const t = tpRayBox(o, d, p);
+    if (t >= 0 && t < bestT) { bestT = t; best = p; }
   }
-  const hits = tpRay.intersectObjects(meshes, false);
-  if (hits.length) return byMesh.get(hits[0].object) || null;
-  // forgiving screen-space snap to nearest visible block near the tap
-  let best = null, bestD = Infinity;
-  const maxPx = Math.max(48, Math.min(rect.width, rect.height) * 0.09);
-  const v = new THREE.Vector3();
-  for (const p of W.platforms) {
-    if (!validTpPlatform(p)) continue;
-    v.set(p.x, p.y, p.z).project(camera);
-    if (v.z > 1 || v.z < -1) continue;
-    const sx = rect.left + (v.x + 1) / 2 * rect.width;
-    const sy = rect.top + (1 - v.y) / 2 * rect.height;
-    const d = Math.hypot(sx - clientX, sy - clientY);
-    if (d < bestD) { bestD = d; best = p; }
+  if (!best) {
+    // nothing hit: snap to a nearby block (old forgiving behaviour)
+    let near = null, bestD = Infinity;
+    const maxPx = Math.max(48, Math.min(rect.width, rect.height) * 0.09);
+    const v = new THREE.Vector3();
+    for (const p of W.platforms) {
+      if (!tpUsable(p) || !validTpPlatform(p)) continue;
+      v.set(p.x, p.y, p.z).project(camera);
+      if (v.z > 1 || v.z < -1) continue;
+      const sx = rect.left + (v.x + 1) / 2 * rect.width;
+      const sy = rect.top + (1 - v.y) / 2 * rect.height;
+      const dd = Math.hypot(sx - clientX, sy - clientY);
+      if (dd < bestD) { bestD = dd; near = p; }
+    }
+    if (!near || bestD > maxPx) return null;
+    return { x: near.x, y: near.y, z: near.z, plat: near, tooFar: false };
   }
-  return bestD <= maxPx ? best : null;
+  const hx = o.x + d.x * bestT, hz = o.z + d.z * bestT;
+  let land = best; // tapped a wall side -> stand on top of that block
+  const mx = Math.min(0.3, land.sx / 2), mz = Math.min(0.3, land.sz / 2);
+  const x = Math.max(land.x - land.sx / 2 + mx, Math.min(land.x + land.sx / 2 - mx, hx));
+  const z = Math.max(land.z - land.sz / 2 + mz, Math.min(land.z + land.sz / 2 - mz, hz));
+  let y = land.y;
+  // covered by another block right above (inside a wall / under a floor): climb to the highest top there
+  for (let guard = 0; guard < 12; guard++) {
+    let up = null;
+    for (const q of W.platforms) {
+      if (q === land || !tpUsable(q)) continue;
+      if (Math.abs(x - q.x) > q.sx / 2 - 0.05 || Math.abs(z - q.z) > q.sz / 2 - 0.05) continue;
+      const qBottom = q.y - (q.sy || 1);
+      if (qBottom <= y + 1.7 && q.y > y + 0.05 && (!up || q.y > up.y)) up = q;
+    }
+    if (!up) break;
+    land = up; y = up.y;
+  }
+  const tooFar = Math.hypot(x - G.x, y - G.y, z - G.z) > TP_RANGE;
+  return { x, y, z, plat: land, tooFar };
 }
 function activateCheckpointPlatform(p) {
   if (p.type !== 'checkpoint' || p.activated) return;
@@ -4743,12 +4816,12 @@ function doTargetedTeleport(p) {
   G.x = p.x; G.y = p.y + 0.08; G.z = p.z;
   G.vx = 0; G.vy = 0; G.vz = 0;
   G.onGround = true;
-  G.groundPlat = p;
+  G.groundPlat = p.plat || p;
   G.invulnTimer = Math.max(G.invulnTimer, 1.0);
   playerRoot.position.set(G.x, G.y + (player && player.userData.floatOffset ? player.userData.floatOffset : 0), G.z);
   spawnBurst(G.x, G.y + 1.2, G.z, 0xffaaff, 22, 6);
   flashPurple();
-  activateCheckpointPlatform(p);
+  if (p.plat || p.type) activateCheckpointPlatform(p.plat || p);
   cancelTeleportTarget();
   G.abCd = AB_CD[selected] || 5;
   updateAbilityBtn();
@@ -4788,7 +4861,8 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   TP.down = null;
   if (moved > 14) return; // was a camera drag
   const p = pickTeleportTarget(e.clientX, e.clientY);
-  if (!p) { toast('🟣 Tap a block or checkpoint!'); return; }
+  if (!p) { toast('🟣 Tap a spot to teleport!'); return; }
+  if (p.tooFar) { toast('🟣 Too far! Pick a closer spot (max ' + TP_RANGE + ')'); return; }
   doTargetedTeleport(p);
 }, true);
 renderer.domElement.addEventListener('pointermove', (e) => {
@@ -4797,7 +4871,8 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   if (p) {
     TP.hover.visible = true;
     TP.hover.position.set(p.x, p.y + 0.08, p.z);
-    const sc = Math.max(1, Math.min(p.sx, p.sz) * 0.5);
+    TP.hover.material.color.setHex(p.tooFar ? 0xff5555 : 0xf0c0ff);
+    const sc = p.plat ? Math.max(1, Math.min(p.plat.sx, p.plat.sz) * 0.5) : 1;
     TP.hover.scale.set(sc, sc, 1);
   } else TP.hover.visible = false;
 });
@@ -7424,7 +7499,8 @@ window.addEventListener('keydown', (e) => {
 
 window.__msp = {
   scene, camera, renderer, playerRoot, G, W, CHARACTERS, BIOMES,
-  makeCharacter, setCharacter, startGame, respawnAtCheckpoint, useAbility, playMeme, startBottleFlip, toggleFly, toggleBlock, triggerWasted, HERO_POWERS,
+  makeCharacter, setCharacter, startGame, respawnAtCheckpoint, useAbility, playMeme, playRemoteMeme, MEMES,
+  set onLocalMemePress(fn) { onLocalMemePress = fn; }, get voiceOn() { return voiceOn; }, startBottleFlip, toggleFly, toggleBlock, triggerWasted, HERO_POWERS,
   ClipBank, Flip, Hack, pressBottle, resolveFlip, openHackMenu, closeHackMenu, setSizeMode, pickSize, GhastFace, wastedFx,
   generateNextStage, openOverlay, closeOverlay, keybinds
 };
@@ -7525,3 +7601,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 
 // Crouch walking (js/crouch.js)
 import('./crouch.js').catch((e) => console.warn('crouch load failed', e));
+// Camera zoom + first-person view (js/camview.js)
+import('./camview.js').then((m) => m.initCamView(window.__msp)).catch((e) => console.warn('camview load failed', e));

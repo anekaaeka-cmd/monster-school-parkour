@@ -221,8 +221,8 @@ function init(M) {
     S.since = performance.now();
     S.poseT = 0;
     S.enterGuardUntil = performance.now() + 350;
-    S.saved = { x: G.x, y: G.y, z: G.z };
     const A = arenasApi();
+    S.saved = { x: G.x, y: G.y, z: G.z, arena: A && A.ctx ? A.ctx.current : null };
     S.savedHp = A && A.ctx && typeof A.ctx.pvpHp === 'number' ? A.ctx.pvpHp : null;
     G.vx = 0; G.vy = 0; G.vz = 0;
     G.keys.clear(); G.joyX = 0; G.joyY = 0;
@@ -287,6 +287,11 @@ function init(M) {
     if (G.state === 'menu') { exitAfk(false); return; }
     if (G.state !== 'playing') return;
     const sv = S.saved;
+    const curArena = arenasApi() && arenasApi().ctx ? arenasApi().ctx.current : null;
+    if (sv && ((sv.arena != null && curArena != null && curArena !== sv.arena) || Math.hypot(G.x - sv.x, G.y - sv.y, G.z - sv.z) > 2.2)) {
+      exitAfk(false);
+      return;
+    }
     if (sv) { G.x = sv.x; G.y = sv.y; G.z = sv.z; }
     G.vx = 0; G.vy = 0; G.vz = 0;
     G.invulnTimer = Math.max(G.invulnTimer || 0, 2);
@@ -388,7 +393,7 @@ function init(M) {
     get active() { return S.afk; },
     get auto() { return S.auto; },
     enter: () => enterAfk(false),
-    exit: () => exitAfk(true),
+    exit: (show = true) => exitAfk(show !== false),
     idleMs: IDLE_MS,
     lastInputAgo: () => performance.now() - S.lastInput,
     remotes: () => [...S.remote.entries()].map(([id, r]) => ({ id, on: r.on }))

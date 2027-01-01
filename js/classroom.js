@@ -56,6 +56,14 @@ class ClassroomAudio {
     this.tone(138, 0.30, 'sawtooth', 0.14, 0.11);
     this.tone(74, 0.34, 'square', 0.12, 0.20);
   }
+  slenderDrone(intensity = 0.35) {
+    // Low eerie camcorder static/drone pulse for Slenderman proximity
+    const c = this.ensure();
+    if (!c) return;
+    const v = Math.max(0.012, Math.min(0.11, intensity * 0.11));
+    this.tone(54 + Math.random() * 14, 0.38, 'sawtooth', v * 0.7, 0);
+    this.tone(108 + Math.random() * 24, 0.26, 'triangle', v * 0.5, 0.04);
+  }
   startDisco() {
     if (this.discoTimer || this.muted) return;
     this.step = 0;
@@ -2104,6 +2112,104 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
     return g;
   }
 
+  /* ------------------------------------------------------------------ */
+  /* HORROR COLLISION & GROUND-ONLY WAYPOINT NAVIGATION HELPERS         */
+  /* ------------------------------------------------------------------ */
+  function resolveHorizontalColliders(pos, radius, height, colliders, bounds) {
+    const yBot = pos.y + 0.36;
+    const yTop = pos.y + height;
+    let hit = false;
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (c.disabled) continue;
+        if (yTop <= c.minY || yBot >= c.maxY) continue;
+        const eMinX = c.minX - radius, eMaxX = c.maxX + radius;
+        const eMinZ = c.minZ - radius, eMaxZ = c.maxZ + radius;
+        if (pos.x > eMinX && pos.x < eMaxX && pos.z > eMinZ && pos.z < eMaxZ) {
+          const penLeft  = pos.x - eMinX;
+          const penRight = eMaxX - pos.x;
+          const penBack  = pos.z - eMinZ;
+          const penFront = eMaxZ - pos.z;
+          const m = Math.min(penLeft, penRight, penBack, penFront);
+          if (m === penLeft) pos.x = eMinX;
+          else if (m === penRight) pos.x = eMaxX;
+          else if (m === penBack) pos.z = eMinZ;
+          else pos.z = eMaxZ;
+          hit = true;
+        }
+      }
+      if (bounds) {
+        if (pos.x < bounds.minX + radius) { pos.x = bounds.minX + radius; hit = true; }
+        if (pos.x > bounds.maxX - radius) { pos.x = bounds.maxX - radius; hit = true; }
+        if (pos.z < bounds.minZ + radius) { pos.z = bounds.minZ + radius; hit = true; }
+        if (pos.z > bounds.maxZ - radius) { pos.z = bounds.maxZ - radius; hit = true; }
+      }
+    }
+    return hit;
+  }
+
+  function hasClearFloorPath(ax, az, bx, bz, floorY, radius, colliders) {
+    const dist = Math.hypot(bx - ax, bz - az);
+    const steps = Math.max(2, Math.ceil(dist / 0.45));
+    const yBot = floorY + 0.36;
+    const yTop = floorY + 1.8;
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      const px = ax + (bx - ax) * t;
+      const pz = az + (bz - az) * t;
+      for (let i = 0; i < colliders.length; i++) {
+        const c = colliders[i];
+        if (c.disabled) continue;
+        if (yTop <= c.minY || yBot >= c.maxY) continue;
+        if (px > c.minX - radius && px < c.maxX + radius && pz > c.minZ - radius && pz < c.maxZ + radius) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  function findNavPath(nodes, adj, startIdx, goalIdx) {
+    if (startIdx === goalIdx) return [goalIdx];
+    const q = [startIdx];
+    const prev = new Array(nodes.length).fill(-1);
+    prev[startIdx] = startIdx;
+    let head = 0;
+    while (head < q.length) {
+      const u = q[head++];
+      if (u === goalIdx) break;
+      const nbrs = adj[u] || [];
+      for (let i = 0; i < nbrs.length; i++) {
+        const v = nbrs[i];
+        if (prev[v] === -1) {
+          prev[v] = u;
+          q.push(v);
+        }
+      }
+    }
+    if (prev[goalIdx] === -1) return [startIdx];
+    const path = [];
+    let cur = goalIdx;
+    while (cur !== startIdx) {
+      path.push(cur);
+      cur = prev[cur];
+    }
+    path.reverse();
+    return path;
+  }
+
+  function nearestNavNode(nodes, x, y, z) {
+    let best = 0, bestScore = Infinity;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      const dy = Math.abs(n.y - y);
+      const d = Math.hypot(n.x - x, n.z - z) + dy * 4.5;
+      if (d < bestScore) { bestScore = d; best = i; }
+    }
+    return best;
+  }
+
   function startHorrorLevel(kind) {
     teardownHorror(false);
     const savedPos = { x: G.x, y: G.y, z: G.z };
@@ -2112,7 +2218,18 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
     const hg = new THREE.Group();
     st.root.add(hg);
     const addedPlatforms = [];
-    const addHBox = (x, y, z, sx, sy, sz, mat, solid = false) => {
+    const colliders = [];
+    const addCollider = (x, y, z, sx, sy, sz, tag = 'wall') => {
+      const c = {
+        minX: x - sx / 2, maxX: x + sx / 2,
+        minY: y, maxY: y + sy,
+        minZ: z - sz / 2, maxZ: z + sz / 2,
+        tag, disabled: false
+      };
+      colliders.push(c);
+      return c;
+    };
+    const addHBox = (x, y, z, sx, sy, sz, mat, solid = false, collideWall = false, tag = 'wall') => {
       const m = new THREE.Mesh(BOX, mat);
       m.scale.set(sx, sy, sz);
       m.position.set(x, y + sy / 2, z);
@@ -2121,6 +2238,9 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
         const p = { x, y: y + sy, z, sx, sy, sz, type: 'solid' };
         W.platforms.push(p);
         addedPlatforms.push(p);
+      }
+      if (collideWall) {
+        addCollider(x, y, z, sx, sy, sz, tag);
       }
       return m;
     };
@@ -2141,26 +2261,23 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
 
     const ox = -95, oz = kind === 'granny' ? -95 : -155;
     const items = [];
-    let enemy, enemyPos, exitPos = null, timer = 60;
+    let enemy, enemyPos, exitPos = null, timer = 65;
     let closetPos = null, creakPos = null, padlocks = [], doorMesh = null, flashlight = null, fillLight = null;
+    let bounds = null, navNodes = null, navAdj = null, stairInfo = null, slenderState = null, podText = null;
 
     if (kind === 'granny') {
       // =========================================================================
-      // GRANNY'S 2-STORY OAK HOUSE (Verified from Platabush TSOFIixRAEw frames!)
-      // - Warm Minecraft oak-plank walls, floors, ceilings & wall torches
-      // - Exterior: pointed A-frame gable roof with green vines + dark-oak 'G',
-      //   front forest yard with oak trees, cobblestone graveyard cross & portal
-      // - 2nd Floor: Starting Bedroom (red bed, grey table, nightstand w/ black vase,
-      //   slatted birch wardrobe/closet), Upper Balcony with oak fence railing,
-      //   Attic Storage room, walkable Oak Staircase down to 1st floor
-      // - 1st Floor: Open 2-story Foyer with Iron Double Front Exit Door (3 padlocks),
-      //   oak trapdoor, Living/Dining Room & Kitchen/Storage Room
+      // GRANNY'S 2-STORY OAK HOUSE (Matched to Anisa's ref01-ref12 + Platabush)
+      // - Solid walls & furniture for BOTH player and Granny
+      // - Clean walkable oak staircase (x = ox-2.2..ox+0.0, z = oz-2.34..oz+4.1)
+      //   connecting 1st Floor Foyer directly to 2nd Floor South Hallway
+      // - Ground-only 2-floor waypoint nav-graph so Granny NEVER flies or clips!
       // =========================================================================
       scene.background = new THREE.Color(0x28395c);
       scene.fog = new THREE.Fog(0x1f2d47, 18, 62);
-      applySceneLightScale(0.13); // dark, torch-lit interior like the episode
+      applySceneLightScale(0.13);
 
-      // Platabush b15 Granny forest sky: twilight-blue enclosure + flat dark-grey blocky clouds + square white moon!
+      // Twilight forest sky + blocky clouds + square white moon
       const gSky = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: 0x2a3c60, side: THREE.BackSide, fog: false }));
       gSky.scale.set(92, 46, 92);
       gSky.position.set(ox, 16, oz - 4);
@@ -2172,13 +2289,11 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       ]) {
         addHBox(ox + cx, cy, oz + cz, sx, 0.55, sz, cloudMat, false);
       }
-      // Bright white square Minecraft moon (b15!)
       const moonM = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
       moonM.scale.set(2.4, 2.4, 0.2);
       moonM.position.set(ox - 16, 22.5, oz - 34);
       hg.add(moonM);
 
-      // Dark warm oak like the Platabush Granny house (b16-b19, ref04): brown planks, dark seams
       const oakWall   = makeWoodPlankMat('#7a5528', '#3b260f', '#684722', 4, 2);
       const oakWallSm = makeWoodPlankMat('#7a5528', '#3b260f', '#684722', 2, 2);
       const oakFloor  = makeWoodPlankMat('#6a4820', '#33200c', '#5a3c1a', 6, 6);
@@ -2199,63 +2314,59 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       const stoneMat  = makeLightCobbleMat(1, 1);
       const shelfMat  = makeBookshelfMat();
 
-      const F1 = 1.26;   // 1st floor surface Y
-      const F2 = 5.46;   // 2nd floor surface Y (4.2 units above 1st floor)
-      const TOP = 9.76;  // Roof base Y
+      const F1 = 1.26;
+      const F2 = 5.46;
+      const TOP = 9.76;
 
-      // --- FOREST YARD GROUND AROUND THE HOUSE (for exterior view & front yard!) ---
+      // Interior house bounds so neither Granny nor player can clip outside
+      bounds = { minX: ox - 10.35, maxX: ox + 10.35, minZ: oz - 9.35, maxZ: oz + 9.35 };
+
+      // --- FOREST YARD GROUND AROUND THE HOUSE ---
       addHBox(ox, 0.22, oz - 4, 46, 1.0, 46, grassMat, true);
 
       // --- 1ST FLOOR SLAB (22 x 20 oak planks) ---
       addHBox(ox, 0.26, oz, 22, 1.0, 20, oakFloor, true);
 
-      // --- OUTER 2-STORY OAK WALLS (y=1.26..9.76, height 8.5) ---
-      // North wall (with Iron Double Front Exit Door gap at x=ox-1.5..ox+1.5, y=F1..F1+3.6)
-      addHBox(ox - 6.25, F1, oz - 9.7, 9.5, 8.5, 0.6, oakWall, true);
-      addHBox(ox + 6.25, F1, oz - 9.7, 9.5, 8.5, 0.6, oakWall, true);
-      addHBox(ox, F1 + 3.6, oz - 9.7, 3.2, 4.9, 0.6, oakWallSm, true);
-      // West & East full walls
-      addHBox(ox - 10.7, F1, oz, 0.6, 8.5, 20, oakWall, true);
-      addHBox(ox + 10.7, F1, oz, 0.6, 8.5, 20, oakWall, true);
-      // South outer wall: inward-facing plane + solid collision so 3rd-person camera never gets blocked!
+      // --- OUTER 2-STORY OAK WALLS (y=1.26..9.76, height 8.5, ALL SOLID) ---
+      addHBox(ox - 6.25, F1, oz - 9.7, 9.5, 8.5, 0.6, oakWall, true, true, 'outer_n');
+      addHBox(ox + 6.25, F1, oz - 9.7, 9.5, 8.5, 0.6, oakWall, true, true, 'outer_n');
+      addHBox(ox, F1 + 3.6, oz - 9.7, 3.2, 4.9, 0.6, oakWallSm, true, true, 'outer_n');
+      addHBox(ox - 10.7, F1, oz, 0.6, 8.5, 20, oakWall, true, true, 'outer_w');
+      addHBox(ox + 10.7, F1, oz, 0.6, 8.5, 20, oakWall, true, true, 'outer_e');
+      // South outer wall: inward-facing plane + solid collision so 3rd-person camera never gets blocked
       const sWall = new THREE.Mesh(new THREE.PlaneGeometry(22, 8.5), oakWall);
       sWall.rotation.y = Math.PI;
       sWall.position.set(ox, F1 + 4.25, oz + 9.45);
       hg.add(sWall);
       const sPlat = { x: ox, y: F1 + 8.5, z: oz + 9.7, sx: 22, sy: 8.5, sz: 0.6, type: 'solid' };
       W.platforms.push(sPlat); addedPlatforms.push(sPlat);
+      addCollider(ox, F1, oz + 9.7, 22, 8.5, 0.6, 'outer_s');
 
-      // One-sided downward ceiling at TOP (visible looking up inside, invisible to high camera!)
+      // One-sided downward ceiling at TOP
       const ceilPlane = new THREE.Mesh(new THREE.PlaneGeometry(22, 20), oakFloor);
       ceilPlane.rotation.x = Math.PI / 2;
       ceilPlane.position.set(ox, TOP, oz);
       hg.add(ceilPlane);
 
-      // --- EXTERIOR POINTED A-FRAME GABLE ROOF WITH GREEN VINES & DARK-OAK 'G' (Platabush sb_01 & sb_05!) ---
+      // --- EXTERIOR POINTED A-FRAME GABLE ROOF WITH GREEN VINES & DARK-OAK 'G' ---
       for (let tier = 0; tier < 6; tier++) {
         const tw = 22 - tier * 3.4;
         const ty = TOP + tier * 0.9;
-        // North gable wall (facing front yard)
         addHBox(ox, ty, oz - 9.7, tw, 0.92, 0.65, oakWallSm, false);
-        // Sloped roof eaves along West & East sides
         addHBox(ox - tw / 2 - 0.3, ty, oz, 1.8, 0.92, 20.6, darkOak, false);
         addHBox(ox + tw / 2 + 0.3, ty, oz, 1.8, 0.92, 20.6, darkOak, false);
       }
-      // Iconic big dark-oak letter 'G' on the North gable facade (z = oz - 10.12, facing -Z front yard)
       const gZ = oz - 10.12;
-      addHBox(ox,       TOP + 3.4, gZ, 3.2, 0.55, 0.2, darkOak, false); // top bar
-      addHBox(ox + 1.35, TOP + 1.1, gZ, 0.55, 2.8, 0.2, darkOak, false); // left spine (viewer's left from -Z)
-      addHBox(ox,       TOP + 1.0, gZ, 3.2, 0.55, 0.2, darkOak, false); // bottom bar
-      addHBox(ox - 1.35, TOP + 1.0, gZ, 0.55, 1.5, 0.2, darkOak, false); // lower-right bar (viewer's right from -Z)
-      addHBox(ox - 0.6, TOP + 2.05, gZ, 1.8, 0.50, 0.2, darkOak, false); // inner hook
-      // Stone-brick foundation base wrapping around the bottom of the oak house (Platabush b11 & b12!)
+      addHBox(ox,        TOP + 3.4, gZ, 3.2, 0.55, 0.2, darkOak, false);
+      addHBox(ox + 1.35, TOP + 1.1, gZ, 0.55, 2.8, 0.2, darkOak, false);
+      addHBox(ox,        TOP + 1.0, gZ, 3.2, 0.55, 0.2, darkOak, false);
+      addHBox(ox - 1.35, TOP + 1.0, gZ, 0.55, 1.5, 0.2, darkOak, false);
+      addHBox(ox - 0.6,  TOP + 2.05, gZ, 1.8, 0.50, 0.2, darkOak, false);
       const sbBase = makeStoneBrickMat(6, 1);
       addHBox(ox - 6.3, F1, oz - 10.05, 9.6, 1.05, 0.28, sbBase, false);
       addHBox(ox + 6.3, F1, oz - 10.05, 9.6, 1.05, 0.28, sbBase, false);
       addHBox(ox - 11.05, F1, oz, 0.28, 1.05, 20.4, sbBase, false);
       addHBox(ox + 11.05, F1, oz, 0.28, 1.05, 20.4, sbBase, false);
-
-      // Dense green vines all over the triangular gable & oak walls (Platabush b11 & b12!)
       for (const [vx, vy, vw, vh] of [
         [-8.2, TOP - 0.5, 1.1, 2.6], [-6.2, TOP + 0.4, 0.9, 2.8], [-3.8, TOP + 1.9, 1.0, 2.5],
         [-1.8, TOP + 3.8, 0.9, 1.6], [2.4, TOP + 3.2, 1.0, 2.1], [4.4, TOP + 1.7, 1.1, 2.6],
@@ -2265,8 +2376,7 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
         addHBox(ox + vx, vy, oz - 10.08, vw, vh, 0.14, vineMat, false);
       }
 
-      // --- FRONT YARD EXTERIOR PROPS (North of house: z = oz - 12 .. oz - 24, Platabush b11-b14!) ---
-      // Two tall oak fence posts with hanging blocky grey bats flanking the path (Platabush b11 & b13!)
+      // --- FRONT YARD EXTERIOR PROPS ---
       for (const side of [-1, 1]) {
         const px = ox + side * 5.2, pz = oz - 15.8;
         addHBox(px, F1, pz, 0.30, 3.8, 0.30, fenceMat, false);
@@ -2275,12 +2385,10 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
         bat.position.set(px - side * 0.82, F1 + 3.55, pz);
         hg.add(bat);
       }
-      // Cobblestone graveyard cross + mossy mini-gravestones (Platabush b12!)
       addHBox(ox + 8.6, F1, oz - 17.5, 0.85, 3.2, 0.85, stoneMat, false);
       addHBox(ox + 8.6, F1 + 1.8, oz - 17.5, 2.6, 0.75, 0.85, stoneMat, false);
       addHBox(ox + 6.5, F1, oz - 19.2, 0.7, 1.15, 0.45, makeMossyStoneMat(1, 1), false);
       addHBox(ox + 10.5, F1, oz - 15.2, 0.65, 0.95, 0.45, makeMossyStoneMat(1, 1), false);
-      // Oak-framed purple arrival portal with open oak door in the forest yard (Platabush b14!)
       addHBox(ox - 8.2, F1, oz - 18.0, 3.4, 3.5, 0.75, oakWallSm, false);
       const ySwirl = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 2.9), makeNetherPortalMat());
       ySwirl.position.set(ox - 8.2, F1 + 1.55, oz - 18.42); ySwirl.rotation.y = Math.PI; hg.add(ySwirl);
@@ -2288,7 +2396,6 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       yDoor.scale.set(1.4, 2.9, 0.14); yDoor.position.set(ox - 6.7, F1 + 1.45, oz - 18.9); yDoor.rotation.y = 0.55; hg.add(yDoor);
       const ySign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.95), makeSignPlaneMat('WELCOME TO', 'GRANNY HOUSE', false, '#1c1814', '#ffe066'));
       ySign.position.set(ox - 8.2, F1 + 4.05, oz - 18.4); ySign.rotation.y = Math.PI; hg.add(ySign);
-      // Dense green oak forest framing the yard (Platabush b11 & b14!)
       for (const [tx, tz] of [
         [-13.5, -13.5], [-12.5, -20.5], [-4.5, -23.5], [4.5, -23.5],
         [13.0, -13.5], [13.5, -20.5], [-16.5, -5.0], [16.5, -5.0],
@@ -2301,19 +2408,14 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       // =====================================================================
       // 2ND FLOOR (y = F2 = 5.46) — OPEN BALCONY OVERLOOKING 1ST FLOOR FOYER
       // =====================================================================
-      // LAYOUT rebuilt from Anisa's frames (ref04 hallway, ref07 balcony+stairs, b16-b19 bedroom):
-      // Upper floor = Starting Bedroom (south-west) -> door on its EAST wall -> SOUTH HALLWAY running
-      // west->east with the railing on its north edge over the stairwell -> door at the east end into
-      // the East Bedroom. Stairs go down northward from the hallway, on the west side of the stairwell.
-      // West 2nd-floor slab = Starting Bedroom only (x = ox-10.4..ox-2.2, z = oz+0.6..oz+9.4)
+      // Starting Bedroom slab (x = ox-10.4..ox-2.2, z = oz+0.6..oz+9.4)
       addHBox(ox - 6.3, F2 - 0.35, oz + 5.0, 8.2, 0.35, 8.8, oakFloor2, true);
-      // South hallway / balcony (z = oz+4.5..oz+9.4), from the bedroom wall to the east bedroom wall (x = ox+6.2)
+      // South hallway / balcony slab (x = ox-2.2..ox+6.2, z = oz+4.6..oz+9.4)
       addHBox(ox + 2.0, F2 - 0.35, oz + 7.0, 8.4, 0.35, 4.8, oakFloor2, true);
-      // East 2nd-floor bedroom (x = ox+6.2..ox+10.4, z = oz-9.4..oz+9.4): straight ahead through the door at the
-      // EAST END of the south hallway (ref04: door centred on the far end wall)
+      // East 2nd-floor bedroom slab (x = ox+6.2..ox+10.4, z = oz-9.4..oz+9.4)
       addHBox(ox + 8.3, F2 - 0.35, oz, 4.2, 0.35, 18.8, oakFloor2, true);
 
-      // Oak Fence Railing along the open 2nd-floor balcony overlooking the 1st-floor foyer! (Platabush sb_06 top-left!)
+      // Solid Oak Fence Railing helper (adds horizontal collision so nobody clips over railings!)
       const addFence = (x1, z1, x2, z2) => {
         const dx = x2 - x1, dz = z2 - z1;
         const len = Math.hypot(dx, dz);
@@ -2326,112 +2428,116 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
         const isX = Math.abs(dx) >= Math.abs(dz);
         addHBox(mx, F2 + 0.85, mz, isX ? len : 0.16, 0.16, isX ? 0.16 : len, fenceMat, false);
         addHBox(mx, F2 + 0.42, mz, isX ? len : 0.14, 0.14, isX ? 0.14 : len, fenceMat, false);
+        addCollider(mx, F2, mz, isX ? len : 0.35, 2.4, isX ? 0.35 : len, 'railing');
       };
-      // Upper hallway per Anisa's frames ref04/ref07: the oak-fence railing runs along the LEFT (west) edge
-      // of the hallway overlooking the stairwell; the hallway floor itself is open on the south side.
-      // Railing along the NORTH edge of the south hallway: on the LEFT when walking east (ref04), and the
-      // long balcony rail seen from the foyer (ref07). Gap x ox+0.4..ox+2.8 where nothing; stairs sit west of it.
-      addFence(ox - 1.1, oz + 4.6, ox + 6.2, oz + 4.6);   // gap ox-2.2..ox-1.1 is the bedroom doorway side; stair top ox-3.45..ox-1.25
-      // Rail along the west side of the east bedroom, on the east edge of the stairwell
-      addFence(ox + 6.2, oz - 9.0, ox + 6.2, oz + 4.4);
+      // Balcony railing along north edge of south hallway from stairs (x = ox+0.0) to east wall (x = ox+6.2) (ref04 & ref07)
+      addFence(ox + 0.0, oz + 4.6, ox + 6.2, oz + 4.6);
+      // Balcony railing on west edge of east upper room overlooking foyer (z = oz-1.5..oz+4.6, ref07)
+      addFence(ox + 6.2, oz - 1.5, ox + 6.2, oz + 4.6);
 
-      // --- WALKABLE OAK STAIRCASE (connecting 2nd floor y=5.46 down to 1st floor y=1.26) ---
-      // Runs along x = ox + 3.25 from z = oz + 4.3 (top) down to z = oz - 2.9 (bottom)
+      // --- WALKABLE OAK STAIRCASE (x = ox-2.2..ox+0.0, z = oz-2.34..oz+4.1, completely clear of bedroom!) ---
+      // Matches ref03, ref07, ref12: stairs rise cleanly along the west side of the foyer onto the upper hallway!
       const numSteps = 8;
+      stairInfo = {
+        minX: ox - 2.2, maxX: ox + 0.0,
+        zBot: oz - 2.7, zTop: oz + 4.5,
+        yBot: F1, yTop: F2
+      };
       for (let i = 0; i < numSteps; i++) {
         const stepH = (F2 - F1) * ((numSteps - i) / numSteps);
         const sz = oz + 4.1 - i * 0.92;
-        addHBox(ox - 2.35, F1, sz, 2.2, stepH, 0.96, oakWallSm, true); // stairs against the west side of the stairwell / left wall of the foyer (ref07, ref12)
+        addHBox(ox - 1.1, F1, sz, 2.2, stepH, 0.96, oakWallSm, true);
       }
+      // Subtle oak handrail along the east side of the stairs (ref03) + side collider so nobody slips off
+      addCollider(ox + 0.08, F1, oz + 0.85, 0.24, 5.2, 6.9, 'stair_side');
+      addHBox(ox + 0.04, F1, oz - 2.3, 0.20, 1.3, 0.20, fenceMat, false);
+      addHBox(ox + 0.04, F1 + 2.1, oz + 0.9, 0.20, 1.3, 0.20, fenceMat, false);
+      addHBox(ox + 0.04, F2, oz + 4.4, 0.20, 1.15, 0.20, fenceMat, false);
 
-      // --- 2ND FLOOR STARTING BEDROOM WALLS & FURNITURE (Platabush sb_03 & sb_05!) ---
-      // Bedroom east wall: solid north part, doorway onto the SOUTH HALLWAY (z = oz+5.3..oz+7.7), solid south part
-      addHBox(ox - 2.2, F2, oz + 2.95, 0.45, 4.1, 4.7, oakWallSm, true);   // z oz+0.6..oz+5.3
-      addHBox(ox - 2.2, F2, oz + 8.6, 0.45, 4.1, 1.7, oakWallSm, true);    // z oz+7.75..oz+9.45
-      addHBox(ox - 2.2, F2 + 3.0, oz + 6.5, 0.45, 1.1, 2.5, oakWallSm, false); // lintel over the doorway
-      // Bedroom north wall (back wall behind the bed)
-      addHBox(ox - 6.3, F2, oz + 0.6, 8.2, 4.1, 0.45, oakWallSm, true);
-      // 4-pane Oak Door, open, at the bedroom exit onto the hallway
+      // --- 2ND FLOOR STARTING BEDROOM WALLS & FURNITURE (Canon per Anisa!) ---
+      addHBox(ox - 2.2, F2, oz + 2.95, 0.45, 4.1, 4.7, oakWallSm, true, true, 'wall'); // z oz+0.6..oz+5.3
+      addHBox(ox - 2.2, F2, oz + 8.6,  0.45, 4.1, 1.7, oakWallSm, true, true, 'wall'); // z oz+7.75..oz+9.45
+      addHBox(ox - 2.2, F2 + 3.0, oz + 6.5, 0.45, 1.1, 2.5, oakWallSm, false);
+      addHBox(ox - 6.3, F2, oz + 0.6, 8.2, 4.1, 0.45, oakWallSm, true, true, 'wall');  // north wall behind bed
+      // Open 4-pane oak door swung inward-north clear of the doorway
       const bedDoor = new THREE.Mesh(BOX, oakDoorMat);
-      bedDoor.scale.set(1.45, 2.8, 0.14); bedDoor.position.set(ox - 1.45, F2 + 1.4, oz + 5.45); bedDoor.rotation.y = 0.0; hg.add(bedDoor);
+      bedDoor.scale.set(1.45, 2.8, 0.14); bedDoor.position.set(ox - 1.5, F2 + 1.4, oz + 5.35); hg.add(bedDoor);
 
-      // --- STARTING BEDROOM per Anisa's episode frames b16/b17/b18/b19 ---
-      // Viewed from the south side of the room (b18): big grey table on the LEFT (in front of the bed),
-      // red bed against the back wall with its grey pillow at the LEFT end, small grey side table with
-      // the black vase on the RIGHT, tall slatted birch wardrobe in the RIGHT-back corner, grey chair on the left.
       const birchLeg = makeBirchSlattedMat();
       // Big grey table (left)
       addHBox(ox - 8.9, F2 + 0.86, oz + 5.6, 2.2, 0.14, 2.6, tableGrey, true);
+      addCollider(ox - 8.9, F2, oz + 5.6, 2.2, 1.1, 2.6, 'furniture');
       for (const [lx, lz] of [[-9.8, 4.5], [-8.0, 4.5], [-9.8, 6.7], [-8.0, 6.7]]) {
         addHBox(ox + lx, F2, oz + lz, 0.16, 0.86, 0.16, birchLeg, false);
       }
-      // Red Minecraft bed against the back (north) wall, long side along X, pillow on the left (west) end
-      addHBox(ox - 6.9, F2, oz + 1.9, 3.1, 0.42, 1.7, darkOak, true);
+      // Red Minecraft bed against north wall, pillow on left (west) end
+      addHBox(ox - 6.9, F2, oz + 1.9, 3.1, 0.42, 1.7, darkOak, true, true, 'furniture');
       addHBox(ox - 6.75, F2 + 0.42, oz + 1.9, 2.7, 0.24, 1.6, bedBlank, false);
       addHBox(ox - 8.05, F2 + 0.42, oz + 1.9, 0.62, 0.28, 1.45, pillowMat, false);
-      // Small grey side table (right) with the black vase
+      // Small grey side table (right) with black vase
       addHBox(ox - 3.9, F2 + 0.80, oz + 4.6, 1.15, 0.12, 1.15, tableGrey, true);
+      addCollider(ox - 3.9, F2, oz + 4.6, 1.15, 1.0, 1.15, 'furniture');
       for (const [lx, lz] of [[-4.35, 4.15], [-3.45, 4.15], [-4.35, 5.05], [-3.45, 5.05]]) {
         addHBox(ox + lx, F2, oz + lz, 0.13, 0.80, 0.13, birchLeg, false);
       }
       addHBox(ox - 3.9, F2 + 0.92, oz + 4.6, 0.36, 0.50, 0.36, vaseMat, false);
       addHBox(ox - 3.9, F2 + 1.42, oz + 4.6, 0.22, 0.14, 0.22, vaseMat, false);
-      // Grey chair cleanly in front of the birch wardrobe (clear of the red bed & side table, b19)
+      // Grey chair cleanly in front of birch wardrobe
       addHBox(ox - 5.15, F2 + 0.46, oz + 3.65, 0.82, 0.12, 0.82, tableGrey, true);
+      addCollider(ox - 5.15, F2, oz + 3.65, 0.82, 0.9, 0.82, 'furniture');
       for (const [cx, cz] of [[-5.48, 3.32], [-4.82, 3.32], [-5.48, 3.98], [-4.82, 3.98]]) {
         addHBox(ox + cx, F2, oz + cz, 0.12, 0.46, 0.12, birchLeg, false);
       }
       addHBox(ox - 5.52, F2 + 0.58, oz + 3.65, 0.12, 0.68, 0.82, birchLeg, false);
 
-      // Bedroom wall picture with burgundy curtains draped BEHIND the picture (Anisa's note!)
+      // Wall picture with burgundy curtains BEHIND the picture
       const curtainMat = new THREE.MeshLambertMaterial({ color: 0x6e1423, emissive: 0x180408 });
       const picFrameMat = new THREE.MeshLambertMaterial({ color: 0x3b2412 });
       const picTex = makePixelTex((ctx, s) => {
         ctx.fillStyle = '#24344d'; ctx.fillRect(0, 0, s, s);
-        ctx.fillStyle = '#f5f3c1'; ctx.fillRect(22, 4, 6, 6); // moon
-        ctx.fillStyle = '#1b361a'; ctx.fillRect(0, 20, s, 12); // ground
-        ctx.fillStyle = '#5c3c1b'; ctx.fillRect(8, 12, 12, 10); // cabin
-        ctx.fillStyle = '#3b2412'; ctx.fillRect(6, 9, 16, 4);   // roof
-        ctx.fillStyle = '#ffd43b'; ctx.fillRect(12, 15, 4, 4);  // lit window
+        ctx.fillStyle = '#f5f3c1'; ctx.fillRect(22, 4, 6, 6);
+        ctx.fillStyle = '#1b361a'; ctx.fillRect(0, 20, s, 12);
+        ctx.fillStyle = '#5c3c1b'; ctx.fillRect(8, 12, 12, 10);
+        ctx.fillStyle = '#3b2412'; ctx.fillRect(6, 9, 16, 4);
+        ctx.fillStyle = '#ffd43b'; ctx.fillRect(12, 15, 4, 4);
       }, 1, 1, 32);
       const picArtMat = new THREE.MeshBasicMaterial({ map: picTex });
-      // Curtains BEHIND the picture (closer to the north wall at z = oz + 0.86)
       addHBox(ox - 7.85, F2 + 1.55, oz + 0.88, 0.55, 2.05, 0.08, curtainMat, false);
       addHBox(ox - 5.95, F2 + 1.55, oz + 0.88, 0.55, 2.05, 0.08, curtainMat, false);
       addHBox(ox - 6.90, F2 + 3.45, oz + 0.88, 2.55, 0.22, 0.09, curtainMat, false);
-      // Framed picture IN FRONT of the curtains (z = oz + 0.98)
       addHBox(ox - 6.90, F2 + 1.95, oz + 0.97, 1.75, 1.35, 0.07, picFrameMat, false);
       addHBox(ox - 6.90, F2 + 2.05, oz + 1.02, 1.52, 1.15, 0.03, picArtMat, false);
 
-      // Tall SLATTED BIRCH WARDROBE in the right-back corner (hide spot: walk into its open front)
+      // Tall SLATTED BIRCH WARDROBE (hide spot: walk into open front)
       closetPos = { x: ox - 3.6, y: F2, z: oz + 2.1 };
-      addHBox(closetPos.x - 1.0, F2, closetPos.z, 0.18, 3.3, 1.9, birchCloset, true);
-      addHBox(closetPos.x + 1.0, F2, closetPos.z, 0.18, 3.3, 1.9, birchCloset, true);
-      addHBox(closetPos.x, F2, closetPos.z - 0.86, 2.1, 3.3, 0.18, birchCloset, true);
-      addHBox(closetPos.x - 0.55, F2, closetPos.z + 0.86, 0.95, 3.3, 0.14, birchCloset, false); // slatted door (left half)
+      addHBox(closetPos.x - 1.0, F2, closetPos.z, 0.18, 3.3, 1.9, birchCloset, true, true, 'closet');
+      addHBox(closetPos.x + 1.0, F2, closetPos.z, 0.18, 3.3, 1.9, birchCloset, true, true, 'closet');
+      addHBox(closetPos.x, F2, closetPos.z - 0.86, 2.1, 3.3, 0.18, birchCloset, true, true, 'closet');
+      addHBox(closetPos.x - 0.55, F2, closetPos.z + 0.86, 0.95, 3.3, 0.14, birchCloset, false);
       addHBox(closetPos.x, F2 + 3.3, closetPos.z, 2.2, 0.18, 1.95, birchCloset, false);
       const closetTag = makeSpriteCard('🙈', 'CLOSET (HIDE)', '#3d2f18', '#f5e6b3', true);
       closetTag.scale.set(1.8, 0.72, 1); closetTag.position.set(closetPos.x, F2 + 4.0, closetPos.z + 0.9); hg.add(closetTag);
 
-      // --- 2ND FLOOR ATTIC BEDROOM (East upstairs: grey-white bed from ref05 + Key #1 + Creaky Plank!) ---
-      // East bedroom west wall = far END wall of the south hallway, with a doorway straight ahead (ref04)
-      addHBox(ox + 6.2, F2, oz + 5.25, 0.4, 4.1, 1.3, oakWallSm, true);    // z oz+4.6..oz+5.9
-      addHBox(ox + 6.2, F2, oz + 8.65, 0.4, 4.1, 1.5, oakWallSm, true);    // z oz+7.9..oz+9.4
-      addHBox(ox + 6.2, F2 + 3.0, oz + 6.9, 0.4, 1.1, 2.0, oakWallSm, false); // lintel
+      // --- 2ND FLOOR EAST BEDROOM & HALLWAY DOORS (ref04, ref05, ref07) ---
+      // Solid oak wall enclosing north half of east bedroom (z = oz-9.4..oz-1.5, ref05)
+      addHBox(ox + 6.2, F2, oz - 5.45, 0.4, 4.1, 7.9, oakWallSm, true, true, 'wall');
+      // East bedroom south-hallway doorway wall (z = oz+4.6..oz+9.4 with doorway at oz+5.9..oz+7.9, ref04)
+      addHBox(ox + 6.2, F2, oz + 5.25, 0.4, 4.1, 1.3, oakWallSm, true, true, 'wall');
+      addHBox(ox + 6.2, F2, oz + 8.65, 0.4, 4.1, 1.5, oakWallSm, true, true, 'wall');
+      addHBox(ox + 6.2, F2 + 3.0, oz + 6.9, 0.4, 1.1, 2.0, oakWallSm, false);
+      // Open oak door swung neatly into east room (clear of doorway!)
       const eastDoor = new THREE.Mesh(BOX, oakDoorMat);
-      eastDoor.scale.set(0.14, 2.8, 1.3); eastDoor.position.set(ox + 6.45, F2 + 1.4, oz + 5.95); eastDoor.rotation.y = -1.25; hg.add(eastDoor);
-      // Door on the south wall of the hallway (ref04: door on the right wall when walking east)
+      eastDoor.scale.set(0.14, 2.8, 1.3); eastDoor.position.set(ox + 6.85, F2 + 1.4, oz + 5.35); eastDoor.rotation.y = Math.PI / 2; hg.add(eastDoor);
+      // Right-wall closed oak door along south hallway (ref04)
       const hallDoor = new THREE.Mesh(BOX, oakDoorMat);
       hallDoor.scale.set(1.4, 2.8, 0.14); hallDoor.position.set(ox + 4.6, F2 + 1.4, oz + 9.3); hg.add(hallDoor);
-      // Hallway wall torches directly above the doors (ref04 & ref01)
       addWallTorch(ox + 5.88, F2 + 3.25, oz + 6.9, true, 11, 1.45);
       addWallTorch(ox + 4.60, F2 + 3.25, oz + 9.15, false);
-      // Door at the far end? (east end wall is the east bedroom door)
-      // Grey-white Minecraft bed (Anisa ref05!)
-      addHBox(ox + 8.8, F2, oz - 6.8, 2.8, 0.45, 1.8, darkOak, true);
+      // Grey-white Minecraft bed (ref05)
+      addHBox(ox + 8.8, F2, oz - 6.8, 2.8, 0.45, 1.8, darkOak, true, true, 'furniture');
       addHBox(ox + 8.8, F2 + 0.45, oz - 6.8, 2.6, 0.24, 1.65, tableGrey, false);
       addHBox(ox + 9.75, F2 + 0.48, oz - 6.8, 0.65, 0.26, 1.5, pillowMat, false);
-      creakPos = { x: ox + 7.2, y: F2, z: oz - 7.6 };
+      creakPos = { x: ox + 8.0, y: F2, z: oz - 3.2 };
       addHBox(creakPos.x, F2 + 0.02, creakPos.z, 2.4, 0.06, 0.8, makeWoodPlankMat('#d4a36a', '#5c3c1b', '#b8884f', 1, 1), false);
       const creakTag = makeSpriteCard('⚠️', 'CREAKY PLANK', '#4a2000', '#ffa94d', true);
       creakTag.scale.set(1.5, 0.58, 1); creakTag.position.set(creakPos.x, F2 + 0.95, creakPos.z); hg.add(creakTag);
@@ -2439,51 +2545,57 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       // =====================================================================
       // 1ST FLOOR (y = F1 = 1.26) — OPEN FOYER, STONE-TABLE ROOM & TRAPDOOR ROOM
       // =====================================================================
-      // Interior dividers on 1st floor with wide double-door openings
-      addHBox(ox - 3.8, F1, oz - 6.0, 0.5, 4.0, 7.0, oakWallSm, true);
-      addHBox(ox - 3.8, F1, oz + 5.8, 0.5, 4.0, 7.2, oakWallSm, true);
-      addHBox(ox + 5.2, F1, oz - 6.2, 0.5, 4.0, 6.6, oakWallSm, true);
-      addHBox(ox + 5.2, F1, oz + 6.0, 0.5, 4.0, 6.8, oakWallSm, true);
-      // Double 4-pane oak doors flanking the foyer (Anisa ref08, ref09, ref12!)
-      for (const [dx, dz] of [[-3.5, -1.9], [-3.5, 1.5], [4.9, -2.0], [4.9, 1.6]]) {
+      // Solid interior dividers on 1st floor with wide open double-doorways (z = oz-1.8..oz+1.8)
+      addHBox(ox - 3.8, F1, oz - 5.6, 0.5, 4.1, 7.6, oakWallSm, true, true, 'wall');
+      addHBox(ox - 3.8, F1, oz + 5.6, 0.5, 4.1, 7.6, oakWallSm, true, true, 'wall');
+      addHBox(ox - 3.8, F1 + 3.0, oz, 0.5, 1.1, 3.6, oakWallSm, false);
+      addHBox(ox + 5.2, F1, oz - 5.6, 0.5, 4.1, 7.6, oakWallSm, true, true, 'wall');
+      addHBox(ox + 5.2, F1, oz + 5.6, 0.5, 4.1, 7.6, oakWallSm, true, true, 'wall');
+      addHBox(ox + 5.2, F1 + 3.0, oz, 0.5, 1.1, 3.6, oakWallSm, false);
+      // Double 4-pane oak doors swung OPEN against doorway jambs (ref08, ref09, ref12)
+      for (const [dx, dz, rot] of [
+        [-4.45, -1.7, Math.PI / 2], [-4.45, 1.7, Math.PI / 2],
+        [5.85,  -1.7, Math.PI / 2], [5.85,  1.7, Math.PI / 2]
+      ]) {
         const dr = new THREE.Mesh(BOX, oakDoorMat);
-        dr.scale.set(0.14, 2.8, 1.35); dr.position.set(ox + dx, F1 + 1.4, oz + dz); hg.add(dr);
+        dr.scale.set(0.14, 2.8, 1.35); dr.position.set(ox + dx, F1 + 1.4, oz + dz); dr.rotation.y = rot; hg.add(dr);
       }
 
-      // West 1st Floor: Stone-Table Dining Room (Anisa ref09: large grey stone table + 2 grey stone stools!)
+      // West 1st Floor: Stone-Table Dining Room (ref09: large grey stone table + 2 grey stone stools)
       addHBox(ox - 7.3, F1 + 0.92, oz + 0.8, 2.6, 0.16, 2.6, tableGrey, true);
+      addCollider(ox - 7.3, F1, oz + 0.8, 2.6, 1.2, 2.6, 'furniture');
       for (const [lx, lz] of [[-8.4, -0.3], [-6.2, -0.3], [-8.4, 1.9], [-6.2, 1.9]]) {
         addHBox(ox + lx, F1, oz + lz, 0.18, 0.92, 0.18, tableLeg, false);
       }
-      // 2 matching grey stone stools (ref09!)
       for (const sx of [-8.0, -6.6]) {
         addHBox(ox + sx, F1 + 0.48, oz + 3.0, 0.92, 0.14, 0.92, tableGrey, true);
+        addCollider(ox + sx, F1, oz + 3.0, 0.92, 0.7, 0.92, 'furniture');
         addHBox(ox + sx, F1, oz + 3.0, 0.22, 0.48, 0.22, tableLeg, false);
       }
-      addHBox(ox - 9.8, F1, oz - 6.2, 0.9, 3.4, 3.4, shelfMat, true);
+      addHBox(ox - 9.8, F1, oz - 6.2, 0.9, 3.4, 3.4, shelfMat, true, true, 'furniture');
 
-      // East 1st Floor: Oak Trapdoor & Oak-Table Room (Anisa ref08: 2x2 oak trapdoors in floor + ref10: oak plank table!)
+      // East 1st Floor: Oak Trapdoor & Oak-Table Room (ref08: 2x2 oak trapdoors + ref10: oak plank table)
       for (const [tx, tz] of [[7.0, -1.6], [8.3, -1.6], [7.0, -0.3], [8.3, -0.3]]) {
         addHBox(ox + tx, F1 + 0.02, oz + tz, 1.22, 0.08, 1.22, oakDoorMat, false);
       }
-      // Crafted oak-plank table (ref10!)
-      addHBox(ox + 8.0, F1 + 0.90, oz + 4.4, 2.8, 0.18, 1.8, oakWallSm, true);
-      for (const [lx, lz] of [[6.8, 3.7], [9.2, 3.7], [6.8, 5.1], [9.2, 5.1]]) {
+      addHBox(ox + 8.0, F1 + 0.90, oz + 5.2, 2.8, 0.18, 1.8, oakWallSm, true);
+      addCollider(ox + 8.0, F1, oz + 5.2, 2.8, 1.2, 1.8, 'furniture');
+      for (const [lx, lz] of [[6.8, 4.5], [9.2, 4.5], [6.8, 5.9], [9.2, 5.9]]) {
         addHBox(ox + lx, F1, oz + lz, 0.20, 0.90, 0.20, darkOak, false);
       }
 
-      // Authentic Minecraft Wall Torches lighting both floors warmly (Platabush sb_04, sb_05, sb_06!)
-      addWallTorch(ox - 10.2, F2 + 2.6, oz + 8.2, true, 12, 1.65); // Bedroom torch (south-west wall, clear of the bed)
+      // Wall Torches lighting both floors warmly (ref01-ref12)
+      addWallTorch(ox - 10.2, F2 + 2.6, oz + 8.2, true, 12, 1.65);
       addWallTorch(ox - 10.2, F2 + 2.6, oz + 5.5, false);
-      addWallTorch(ox + 0.0, F2 + 2.6, oz + 9.1, true, 13, 1.65); // Upper balcony torch
-      addWallTorch(ox + 7.2, F2 + 2.6, oz - 9.2, true, 11, 1.5);  // Attic torch
-      addWallTorch(ox - 2.2, F1 + 2.6, oz - 9.2, true, 13, 1.75); // Foyer exit torch L
-      addWallTorch(ox + 2.2, F1 + 2.6, oz - 9.2, false);          // Foyer exit torch R
-      addWallTorch(ox - 7.5, F1 + 2.6, oz - 9.2, true, 12, 1.5);  // Living room torch
-      addWallTorch(ox + 8.0, F1 + 2.6, oz + 0.0, true, 12, 1.5);  // Kitchen torch
+      addWallTorch(ox + 0.0,  F2 + 2.6, oz + 9.1, true, 13, 1.65);
+      addWallTorch(ox + 7.2,  F2 + 2.6, oz - 9.2, true, 11, 1.5);
+      addWallTorch(ox - 2.2,  F1 + 2.6, oz - 9.2, true, 13, 1.75);
+      addWallTorch(ox + 2.2,  F1 + 2.6, oz - 9.2, false);
+      addWallTorch(ox - 7.5,  F1 + 2.6, oz - 9.2, true, 12, 1.5);
+      addWallTorch(ox + 8.0,  F1 + 2.6, oz + 0.0, true, 12, 1.5);
 
-      // --- IRON DOUBLE FRONT EXIT DOOR (1st floor North wall, Platabush sb_04/sb_05/sb_07!) ---
-      exitPos = { x: ox, y: F1, z: oz - 8.9 };
+      // --- IRON DOUBLE FRONT EXIT DOOR (1st floor North wall, ref03) ---
+      exitPos = { x: ox, y: F1, z: oz - 8.8 };
       doorMesh = new THREE.Mesh(BOX, ironDoorMat);
       doorMesh.scale.set(2.9, 3.5, 0.30);
       doorMesh.position.set(exitPos.x, F1 + 1.75, oz - 9.55);
@@ -2499,11 +2611,11 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       const doorTag = makeSpriteCard('🔒', 'EXIT (3 KEYS)', '#3b1010', '#ff8787', true);
       doorTag.scale.set(2.1, 0.85, 1); doorTag.position.set(exitPos.x, F1 + 4.1, oz - 9.1); hg.add(doorTag);
 
-      // 3 Spinning 3D Blocky Keys across BOTH floors!
+      // 3 Spinning 3D Blocky Keys across BOTH floors
       const keySpecs = [
-        { x: ox + 8.9, y: F2 + 1.2, z: oz - 3.4, col: 0xffd43b, label: 'PADLOCK KEY', bg: '#3d2c00', fg: '#ffd43b' },
-        { x: ox - 7.4, y: F1 + 1.2, z: oz - 3.5, col: 0xff4d6d, label: 'MASTER KEY',  bg: '#420a18', fg: '#ff8fa3' },
-        { x: ox + 7.6, y: F1 + 1.2, z: oz + 3.5, col: 0x3bc9db, label: 'EXIT KEY',    bg: '#083344', fg: '#66d9e8' }
+        { x: ox + 8.6, y: F2 + 1.2, z: oz - 1.2, col: 0xffd43b, label: 'PADLOCK KEY', bg: '#3d2c00', fg: '#ffd43b' },
+        { x: ox - 7.2, y: F1 + 1.2, z: oz - 4.8, col: 0xff4d6d, label: 'MASTER KEY',  bg: '#420a18', fg: '#ff8fa3' },
+        { x: ox + 7.8, y: F1 + 1.2, z: oz - 5.0, col: 0x3bc9db, label: 'EXIT KEY',    bg: '#083344', fg: '#66d9e8' }
       ];
       keySpecs.forEach((k) => {
         const grp = new THREE.Group();
@@ -2516,107 +2628,177 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
         items.push({ x: k.x, y: k.y - 1.2, z: k.z, mesh: grp, spin: k3d, got: false });
       });
 
+      // --- 2-FLOOR WAYPOINT NAVIGATION GRAPH FOR GRANNY (100% obstacle-free corridors!) ---
+      navNodes = [
+        /* 0  */ { id: 'f1_foyer_n',   x: ox + 0.2, y: F1, z: oz - 6.6 },
+        /* 1  */ { id: 'f1_stair_bot', x: ox - 1.1, y: F1, z: oz - 3.3 },
+        /* 2  */ { id: 'f1_foyer_c',   x: ox + 2.2, y: F1, z: oz - 3.2 },
+        /* 3  */ { id: 'f1_foyer_e',   x: ox + 2.6, y: F1, z: oz + 0.0 },
+        /* 4  */ { id: 'f1_foyer_s',   x: ox + 2.2, y: F1, z: oz + 4.8 },
+        /* 5  */ { id: 'f1_w_pass',    x: ox - 2.9, y: F1, z: oz - 3.3 },
+        /* 6  */ { id: 'f1_w_pre',     x: ox - 2.9, y: F1, z: oz + 0.0 },
+        /* 7  */ { id: 'f1_w_door',    x: ox - 3.8, y: F1, z: oz + 0.0 },
+        /* 8  */ { id: 'f1_w_mid',     x: ox - 5.2, y: F1, z: oz - 1.8 },
+        /* 9  */ { id: 'f1_w_n',       x: ox - 7.0, y: F1, z: oz - 4.8 },
+        /* 10 */ { id: 'f1_w_sw',      x: ox - 5.0, y: F1, z: oz + 4.8 },
+        /* 11 */ { id: 'f1_w_s',       x: ox - 7.5, y: F1, z: oz + 5.8 },
+        /* 12 */ { id: 'f1_e_door',    x: ox + 5.2, y: F1, z: oz + 0.0 },
+        /* 13 */ { id: 'f1_e_c',       x: ox + 7.6, y: F1, z: oz + 0.0 },
+        /* 14 */ { id: 'f1_e_n',       x: ox + 7.6, y: F1, z: oz - 5.0 },
+        /* 15 */ { id: 'f1_e_s',       x: ox + 7.6, y: F1, z: oz + 2.5 },
+        /* 16 */ { id: 'stair_mid',    x: ox - 1.1, y: (F1 + F2) / 2, z: oz + 0.9 },
+        /* 17 */ { id: 'f2_stair_top', x: ox - 1.1, y: F2, z: oz + 5.2 },
+        /* 18 */ { id: 'f2_hall_w',    x: ox - 0.8, y: F2, z: oz + 6.6 },
+        /* 19 */ { id: 'f2_bed_door',  x: ox - 2.2, y: F2, z: oz + 6.6 },
+        /* 20 */ { id: 'f2_bed_c',     x: ox - 5.5, y: F2, z: oz + 6.6 },
+        /* 21 */ { id: 'f2_hall_m',    x: ox + 2.6, y: F2, z: oz + 6.9 },
+        /* 22 */ { id: 'f2_hall_e',    x: ox + 5.0, y: F2, z: oz + 6.9 },
+        /* 23 */ { id: 'f2_e_door',    x: ox + 6.2, y: F2, z: oz + 6.9 },
+        /* 24 */ { id: 'f2_e_s',       x: ox + 8.2, y: F2, z: oz + 6.2 },
+        /* 25 */ { id: 'f2_e_m',       x: ox + 8.2, y: F2, z: oz + 1.0 },
+        /* 26 */ { id: 'f2_e_n',       x: ox + 8.2, y: F2, z: oz - 3.5 }
+      ];
+      navAdj = Array.from({ length: navNodes.length }, () => []);
+      const linkNav = (a, b) => { navAdj[a].push(b); navAdj[b].push(a); };
+      linkNav(0, 1); linkNav(0, 2); linkNav(1, 2); linkNav(2, 3); linkNav(3, 4);
+      linkNav(1, 5); linkNav(5, 6); linkNav(6, 7); linkNav(7, 8); linkNav(8, 9);
+      linkNav(7, 10); linkNav(10, 11);
+      linkNav(3, 12); linkNav(12, 13); linkNav(13, 14); linkNav(13, 15);
+      linkNav(1, 16); linkNav(16, 17);
+      linkNav(17, 18); linkNav(18, 19); linkNav(19, 20);
+      linkNav(18, 21); linkNav(21, 22); linkNav(22, 23); linkNav(23, 24); linkNav(24, 25); linkNav(25, 26);
+
       enemy = buildBlockyGranny();
-      enemyPos = { x: ox - 0.8, y: F1, z: oz - 4.8, speed: 3.15, alertT: 0, alertX: ox, alertY: F1, alertZ: oz };
+      enemyPos = {
+        x: ox + 0.2, y: F1, z: oz - 6.0, speed: 3.1,
+        alertT: 0, alertX: ox, alertY: F1, alertZ: oz,
+        path: [], pathTimer: 0, patrolIdx: 0,
+        patrolList: [0, 2, 13, 14, 13, 2, 6, 9, 6, 1, 17, 21, 24, 26, 21, 17, 1]
+      };
       enemy.position.set(enemyPos.x, enemyPos.y, enemyPos.z);
       hg.add(enemy);
-      // Spawn player inside the 2nd-floor Starting Bedroom beside the red bed & table (just like Platabush!)
-      G.x = ox - 7.2; G.y = F2 + 0.15; G.z = oz + 6.0; G.vy = 0; G.yaw = Math.PI * 0.5;
-      timer = 65;
+      // Spawn player inside the 2nd-floor Starting Bedroom beside the red bed & table
+      G.x = ox - 6.2; G.y = F2 + 0.15; G.z = oz + 6.4; G.vy = 0; G.yaw = Math.PI * 0.5;
+      timer = 75;
       hg.userData.doorTag = doorTag;
     } else {
       // =========================================================================
-      // SLENDERMAN CLEARING, STONE RUINS & DARK FOREST
-      // Verified from Platabush "SLENDER MAN HORROR GAME CHALLENGE" (SzbsbGvWRAU)
-      // & "MONSTER SCHOOL HORROR: SLENDERMAN CHALLENGE" (2OXkYeGxKv0)!
-      // - Bright cobblestone/gravel clearing speckled with orange-brown dirt patches
-      // - Tall stepped light-cobblestone entrance ruin with double oak door,
-      //   white "Welcome" (with spooky bare trees) & "Play OR Die" signs + wood chest
-      // - Dark stepped stone cave/tunnel (East) & small cobblestone+oak shed (West)
-      // - Dense dark night forest with tall green grass/ferns & 5 scrawled Slender pages
+      // SLENDERMAN CLEARING, STEPPED CLIFF HOUSE, CAVE, SMALL CABIN & DARK FOREST
+      // Rebuilt to match Anisa's s01-s32 reference frames:
+      // - Central cobblestone + orange-brown coarse-dirt clearing (s05, s19-s21, s32)
+      // - North: Stepped light-cobblestone "Welcome" facade + right cliff tower
+      //   + double oak door + wooden chest w/ page in left alcove (s22-s27)
+      // - North-West: Dark stepped stone cave/canyon tunnel (s27, s28)
+      // - West edge of clearing: Small white cobblestone cabin w/ dark oak roof & single door (s05, s29)
+      // - East/SE: Narrow cobblestone corner alley w/ Creeper + "HELP ME" note (s06)
+      // - Surrounding deep forest w/ tall pale birch & oak trunks, bushes, winding paths (s01-s04, s07, s30)
+      // - Progressive reveal AI: Far -> Mid -> Near sightings w/ static & drone before stalking!
       // =========================================================================
       scene.background = new THREE.Color(0x05080f);
-      scene.fog = new THREE.Fog(0x05080f, 7, 32);
-      applySceneLightScale(0.24);
+      scene.fog = new THREE.Fog(0x05080f, 10, 40);
+      applySceneLightScale(0.26);
 
-      const clearingMat = makeCobbleDirtClearingMat(7, 7);
-      const grassMat    = makeForestMat('#1b3b1c', '#122913', '#274f28', 10, 10);
+      const clearingMat = makeCobbleDirtClearingMat(8, 8);
+      const pathMat     = makeCobbleDirtClearingMat(2, 4);
+      const grassMat    = makeForestMat('#1b3b1c', '#122913', '#274f28', 14, 14);
+      const bushMat     = makeForestMat('#285420', '#1a3b14', '#386e2c', 2, 2);
       const cobbleMat   = makeLightCobbleMat(2, 2);
+      const cobbleBig   = makeLightCobbleMat(4, 3);
       const stoneDark   = makeMossyStoneMat(2, 1);
-      const barkMat     = makeWoodPlankMat('#c9c6bb', '#6d6a62', '#e6e3da', 1, 3); // pale birch trunks (s01-s05)
+      const caveBlack   = new THREE.MeshLambertMaterial({ color: 0x15181e });
+      const barkMat     = makeWoodPlankMat('#d0cdc3', '#78746b', '#ebe8e0', 1, 3); // pale birch/gray trunks (s01-s05, s30)
+      const darkBark    = makeWoodPlankMat('#523920', '#2b1c0e', '#3e2a16', 1, 3);
       const oakPlank    = makeOakPlankMat(2, 1);
       const oakDoorMat  = makeOakDoorMat();
-      const pineMat     = makeForestMat('#3f6b2a', '#2c4f1d', '#5a8a38', 2, 2); // leafy green canopy (s07)
+      const pineMat     = makeForestMat('#345e23', '#224216', '#4a7a31', 2, 2);
       const chestMat    = new THREE.MeshLambertMaterial({ color: 0xb07d2b });
+
+      bounds = { minX: ox - 26.5, maxX: ox + 26.5, minZ: oz - 26.5, maxZ: oz + 26.5 };
 
       // Midnight sky enclosure
       const skyBox = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: 0x05080f, side: THREE.BackSide, fog: false }));
-      skyBox.scale.set(60, 32, 60);
-      skyBox.position.set(ox, 12, oz);
+      skyBox.scale.set(84, 38, 84);
+      skyBox.position.set(ox, 14, oz);
       hg.add(skyBox);
 
-      // Forest ground (40x40) + central Platabush cobblestone/dirt clearing (22x22)
-      addHBox(ox, 0.26, oz, 40, 1.0, 40, grassMat, true);
-      addHBox(ox, 1.27, oz + 1.0, 21, 0.05, 21, clearingMat, false);
+      // Large forest ground (56x56) + central cobblestone/orange-dirt clearing (20x20, s05/s19/s20/s32)
+      addHBox(ox, 0.26, oz, 56, 1.0, 56, grassMat, true);
+      addHBox(ox, 1.27, oz + 1.0, 20, 0.05, 20, clearingMat, false);
 
-      // 1. TALL STEPPED COBBLESTONE ENTRANCE RUIN (North clearing: Platabush sb_02 top-center!)
-      const rx = ox, rz = oz - 9.5;
-      addHBox(rx - 4.4, 1.26, rz, 4.6, 5.2, 2.2, cobbleMat, true);
-      addHBox(rx + 4.4, 1.26, rz, 4.6, 6.4, 2.2, cobbleMat, true);
-      addHBox(rx, 4.3, rz, 4.4, 3.8, 2.2, cobbleMat, true);
-      addHBox(rx - 1.2, 8.1, rz, 3.4, 1.4, 2.0, cobbleMat, false); // stepped peak
-      // Double oak door in the stone ruin
-      addHBox(rx - 0.85, 1.26, rz + 1.0, 1.5, 3.0, 0.22, oakDoorMat, false);
-      addHBox(rx + 0.85, 1.26, rz + 1.0, 1.5, 3.0, 0.22, oakDoorMat, false);
-      // Iconic white "Welcome" sign with spooky bare trees above the double oak door!
-      const welSign = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.8), makeSignPlaneMat('Welcome', '', true, '#f4f5f7', '#111'));
-      welSign.position.set(rx, 5.65, rz + 1.16); hg.add(welSign);
-      // Side "Play OR Die" sign (Platabush sb_02 center!)
-      const podSign = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.1), makeSignPlaneMat('Play OR Die', '', false, '#f4f5f7', '#c92a2a'));
-      podSign.position.set(rx - 4.4, 4.5, rz + 1.16); hg.add(podSign);
-      // Minecraft Wooden Treasure Chest beside the stone wall (Platabush sb_04/sb_06!)
-      addHBox(rx - 3.6, 1.26, rz + 1.9, 1.2, 1.1, 1.1, chestMat, true);
-      addHBox(rx - 3.6, 1.82, rz + 2.48, 0.24, 0.26, 0.12, new THREE.MeshBasicMaterial({ color: 0xdee2e6 }), false);
+      // Winding cobblestone+dirt forest trails branching out from the clearing (s01-s05, s28, s29)
+      addHBox(ox - 7.5, 1.27, oz - 14.5, 6.2, 0.05, 12.0, pathMat, false); // NW cave tunnel floor (s28)
+      addHBox(ox - 13.5, 1.27, oz + 2.0, 8.5, 0.05, 4.4, pathMat, false);  // West path past white cabin (s05/s29)
+      addHBox(ox + 13.5, 1.27, oz + 3.5, 8.5, 0.05, 4.4, pathMat, false);  // East path to Creeper alley (s06)
+      addHBox(ox,        1.27, oz + 16.5, 5.2, 0.05, 12.0, pathMat, false); // South forest path
 
-      // 2. SMALL COBBLESTONE & OAK-PLANK FOREST SHED (West woods: Platabush sb_02 bottom-right!)
-      const sx = ox - 11.2, sz = oz + 1.5;
-      addHBox(sx, 1.26, sz, 5.2, 0.16, 5.2, cobbleMat, true);
-      addHBox(sx, 1.42, sz - 2.3, 5.0, 2.2, 0.5, cobbleMat, true);
-      addHBox(sx, 3.62, sz - 2.3, 5.0, 1.4, 0.5, oakPlank, true);
-      addHBox(sx - 2.3, 1.42, sz, 0.5, 2.2, 5.0, cobbleMat, true);
-      addHBox(sx - 2.3, 3.62, sz, 0.5, 1.4, 5.0, oakPlank, true);
-      addHBox(sx + 2.3, 1.42, sz, 0.5, 2.2, 5.0, cobbleMat, true);
-      addHBox(sx + 2.3, 3.62, sz, 0.5, 1.4, 5.0, oakPlank, true);
-      addHBox(sx - 1.5, 1.42, sz + 2.3, 1.8, 2.2, 0.5, cobbleMat, true);
-      addHBox(sx + 1.5, 1.42, sz + 2.3, 1.8, 2.2, 0.5, cobbleMat, true);
-      addHBox(sx, 3.62, sz + 2.3, 5.0, 1.4, 0.5, oakPlank, false);
-      addHBox(sx, 5.02, sz, 5.6, 0.35, 5.6, oakPlank, false);
-      const shedSign = makeSpriteCard('🏚️', 'FOREST SHED', '#1c2026', '#dee2e6', true);
-      shedSign.scale.set(1.9, 0.68, 1); shedSign.position.set(sx, 5.9, sz + 2.6); hg.add(shedSign);
+      // 1. STEPPED WHITE/LIGHT-COBBLESTONE "WELCOME" CLIFF FACADE (North: s22, s23, s27!)
+      // Stepped pyramid silhouette rising left-to-right + right cliff tower + double oak doors + Welcome sign
+      const rx = ox + 1.5, rz = oz - 10.8;
+      // Left wall beside double door (stepping up)
+      addHBox(rx - 4.2, 1.26, rz, 4.4, 3.6, 2.2, cobbleMat, true, true, 'ruin');
+      addHBox(rx - 3.0, 4.86, rz, 3.2, 1.8, 2.2, cobbleMat, false);
+      // Right wall & tall cliff tower jutting slightly forward (s22 right side!)
+      addHBox(rx + 4.4, 1.26, rz, 4.8, 6.6, 2.4, cobbleBig, true, true, 'ruin');
+      addHBox(rx + 6.8, 1.26, rz + 1.6, 3.2, 7.6, 3.4, cobbleBig, true, true, 'ruin');
+      // Center lintel & stepped peak above the double oak doors (s22!)
+      addHBox(rx, 4.26, rz, 4.4, 3.2, 2.2, cobbleMat, true);
+      addHBox(rx + 0.8, 7.46, rz, 4.8, 1.6, 2.2, cobbleMat, false);
+      addHBox(rx + 2.2, 9.06, rz, 3.6, 1.4, 2.2, cobbleMat, false);
+      // Solid backing behind double oak doors so player can't walk through closed entrance
+      addHBox(rx, 1.26, rz - 0.8, 4.2, 3.2, 0.8, cobbleMat, true, true, 'ruin');
+      // Double oak doors (s22, s23)
+      addHBox(rx - 0.78, 1.26, rz + 1.05, 1.45, 2.95, 0.22, oakDoorMat, false);
+      addHBox(rx + 0.78, 1.26, rz + 1.05, 1.45, 2.95, 0.22, oakDoorMat, false);
+      // Iconic white "Welcome" sign with spooky bare black trees right above the doors (s22!)
+      const welSign = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.75), makeSignPlaneMat('Welcome', '', true, '#f4f5f7', '#111'));
+      welSign.position.set(rx, 5.45, rz + 1.18); hg.add(welSign);
 
-      // 3. DARK STEPPED STONE TUNNEL / CAVE (East clearing: Platabush sb_02 bottom-center!)
-      const tx0 = ox + 11.5, tz0 = oz + 1.0;
-      addHBox(tx0, 1.26, tz0 - 2.8, 7.5, 4.4, 1.1, stoneDark, true);
-      addHBox(tx0, 1.26, tz0 + 2.8, 7.5, 4.4, 1.1, stoneDark, true);
-      addHBox(tx0, 5.1, tz0, 7.5, 0.9, 6.8, stoneDark, false);
-      addHBox(tx0 + 3.6, 1.26, tz0, 1.0, 4.4, 6.0, stoneDark, true);
+      // Wooden Minecraft Chest tucked in the LEFT alcove corner (s23, s24, s25, s26, s27!)
+      const chestX = rx - 5.1, chestZ = rz + 1.7;
+      addHBox(chestX, 1.26, chestZ, 1.15, 0.95, 1.15, chestMat, true, true, 'chest');
+      addHBox(chestX, 1.78, chestZ + 0.58, 0.22, 0.24, 0.10, new THREE.MeshBasicMaterial({ color: 0xdee2e6 }), false);
 
-      // Small white house with oak roof and oak door (s29)
-      const whiteWall = new THREE.MeshLambertMaterial({ color: 0xe9e9e4 });
-      const hx = ox - 9.5, hz = oz - 9.0;
-      addHBox(hx, 1.26, hz, 3.2, 2.6, 3.0, whiteWall, true);
-      addHBox(hx, 3.86, hz, 3.8, 0.5, 3.6, oakPlank, false);
-      addHBox(hx, 1.26, hz + 1.52, 0.9, 1.9, 0.1, oakDoorMat, false);
-      // Lamp post (s01)
-      addHBox(ox + 6.5, 1.26, oz + 6.0, 0.22, 3.6, 0.22, new THREE.MeshLambertMaterial({ color: 0x2b2b2b }), true);
-      addHBox(ox + 6.5, 4.86, oz + 6.0, 0.6, 0.5, 0.6, new THREE.MeshBasicMaterial({ color: 0xffe08a }), false);
-      // 8 purple portal squares + big arrival portal (s19, s09-s11)
+      // 2. DARK STEPPED STONE CAVE / CANYON TUNNEL (North-West, right beside Welcome wall: s27, s28!)
+      const cx0 = ox - 7.5, cz0 = oz - 15.8;
+      // Stepped white/black cliff walls flanking the wide cobblestone+dirt cave corridor (s27 & s28)
+      addHBox(cx0 - 4.0, 1.26, cz0, 2.6, 6.2, 11.0, cobbleBig, true, true, 'cave');
+      addHBox(cx0 - 2.6, 1.26, cz0 - 1.0, 1.4, 4.4, 9.0, caveBlack, true, true, 'cave');
+      addHBox(cx0 + 3.4, 1.26, cz0 - 1.2, 2.4, 6.2, 9.6, cobbleBig, true, true, 'cave');
+      addHBox(cx0 + 2.4, 1.26, cz0 - 2.0, 1.2, 4.2, 8.0, stoneDark, true, true, 'cave');
+      // Cave roof & dark back wall
+      addHBox(cx0, 5.8, cz0 - 2.2, 9.4, 1.2, 9.0, caveBlack, false);
+      addHBox(cx0, 1.26, cz0 - 6.0, 8.6, 5.8, 1.2, caveBlack, true, true, 'cave');
+
+      // 3. SMALL WHITE COBBLESTONE CABIN WITH DARK OAK ROOF & SINGLE DOOR (West edge of clearing: s05 left & s29!)
+      const hx = ox - 12.6, hz = oz - 1.8;
+      addHBox(hx, 1.26, hz, 3.6, 2.7, 3.4, cobbleMat, true, true, 'cabin');
+      addHBox(hx, 3.96, hz, 4.2, 0.55, 4.0, oakPlank, false);
+      addHBox(hx + 1.82, 1.26, hz, 0.14, 2.05, 1.05, oakDoorMat, false); // single oak door facing clearing/path (s29)
+
+      // 4. NARROW COBBLESTONE STONE-WALL CORNER ALLEY FOR CREEPER + "HELP ME" (East/SE: s06!)
+      const ax = ox + 13.8, az = oz + 7.2;
+      addHBox(ax + 1.8, 1.26, az, 1.0, 4.0, 5.6, cobbleMat, true, true, 'alley');
+      addHBox(ax, 1.26, az + 2.5, 4.4, 4.0, 1.0, cobbleMat, true, true, 'alley');
+
+      // 5. SHORT GREEN HEDGE / BUSH BORDER AROUND CLEARING EDGE (s01-s05) + LAMP POST (s01)
+      for (const [bx, bz, sx, sz] of [
+        [-10.2, -5.8, 1.3, 4.0], [-10.2, 6.2, 1.3, 5.2],
+        [10.2, -4.5, 1.3, 5.4],  [10.2, 7.6, 1.3, 3.8],
+        [-6.2, 10.6, 6.8, 1.3],  [6.2, 10.6, 6.8, 1.3]
+      ]) {
+        addHBox(ox + bx, 1.26, oz + bz, sx, 1.15, sz, bushMat, false);
+      }
+      // Lamp post near clearing edge (s01)
+      addHBox(ox + 7.8, 1.26, oz + 7.8, 0.22, 3.6, 0.22, new THREE.MeshLambertMaterial({ color: 0x2b2b2b }), true, true, 'lamp');
+      addHBox(ox + 7.8, 4.86, oz + 7.8, 0.6, 0.5, 0.6, new THREE.MeshBasicMaterial({ color: 0xffe08a }), false);
+
+      // 6. 8 PURPLE ARRIVAL PORTAL SQUARES + BIG "LOSER PORTAL" (s09-s11, s19)
       const portalMat = new THREE.MeshBasicMaterial({ color: 0x8a2be2 });
       const portalMat2 = new THREE.MeshBasicMaterial({ color: 0xb14cff });
       for (let r = 0; r < 2; r++) for (let c = 0; c < 4; c++) {
         const pm = new THREE.Mesh(BOX, (r + c) % 2 ? portalMat2 : portalMat);
         pm.scale.set(0.9, 0.06, 0.9);
-        pm.position.set(ox - 3.0 + c * 2.0, 1.33, oz - 4.5 + r * 2.0);
+        pm.position.set(ox - 3.0 + c * 2.0, 1.33, oz - 3.8 + r * 2.0);
         hg.add(pm);
       }
       const bigPortal = new THREE.Mesh(BOX, portalMat);
@@ -2625,37 +2807,46 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       hg.add(bigPortal);
       const lpLabel = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), makeFloatTextMat('LOSER PORTAL', '#111111'));
       lpLabel.position.set(ox, 1.37, oz + 7.1); lpLabel.rotation.x = -Math.PI / 2; hg.add(lpLabel);
-      // Red "PLAY or DIE" text beside Slenderman (s07)
-      const podText = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.95), makeFloatTextMat('PLAY or DIE', '#e02020'));
-      podText.position.set(0, 0, 0);
+
+      // Red "PLAY or DIE" text that floats beside Slenderman during his sightings (s07!)
+      podText = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.0), makeFloatTextMat('PLAY or DIE', '#e02020'));
+      podText.visible = false;
       hg.add(podText);
 
-      // 4. DENSE DARK FOREST TREES + BRIGHT GREEN GRASS TUFTS AROUND THE CLEARING
-      const trees = [
-        [-15,-14],[-8,-15],[8,-15],[15,-13],[16,-6],
-        [-16,-6],[-16,7],[-14,14],[-6,15],[5,15],[14,13],
-        [16,7],[11,-8],[-11,-7],[-2,13],[9,11],[-10,10],[13,-1]
+      // 7. DEEP NIGHT FOREST: 38 TALL PALE BIRCH & DARK OAK TREES + GRASS TUFTS (s01-s04, s07, s30)
+      const treeCoords = [
+        // Ring around clearing (s01-s05, s30)
+        [-12, -8], [-16, -6], [-17, -1], [-15, 5], [-12, 11], [-8, 13], [-4, 15],
+        [5, 14], [11, 12], [14, 1], [15, -4], [14, -9], [12, -14],
+        // Outer forest depth for far/mid/near Slenderman sightings!
+        [-21, -15], [-22, -7], [-21, 3], [-20, 12], [-17, 19], [-10, 21], [-3, 22],
+        [4, 21], [11, 20], [18, 17], [21, 10], [22, 2], [21, -7], [20, -15],
+        [-15, -18], [-19, -21], [8, -19], [16, -21],
+        // Inner grove accents
+        [-16, 11], [-9, 17], [9, 16], [17, -1], [-19, 8], [18, 6], [6, 19]
       ];
-      for (const [tx, tz] of trees) {
-        addHBox(ox + tx, 1.26, oz + tz, 0.95, 6.4, 0.95, barkMat, true);
-        addHBox(ox + tx, 4.4, oz + tz, 4.0, 1.7, 4.0, pineMat, false);
-        addHBox(ox + tx, 6.0, oz + tz, 2.9, 1.6, 2.9, pineMat, false);
-        addHBox(ox + tx, 7.5, oz + tz, 1.8, 1.3, 1.8, pineMat, false);
-      }
+      treeCoords.forEach(([tx, tz], idx) => {
+        const useBirch = idx % 3 !== 2;
+        const h = 6.8 + (idx % 3) * 1.1;
+        addHBox(ox + tx, 1.26, oz + tz, 0.95, h, 0.95, useBirch ? barkMat : darkBark, true, true, 'tree');
+        addHBox(ox + tx, h - 2.2, oz + tz, 4.2, 1.8, 4.2, pineMat, false);
+        addHBox(ox + tx, h - 0.5, oz + tz, 3.0, 1.6, 3.0, pineMat, false);
+        addHBox(ox + tx, h + 1.0, oz + tz, 1.8, 1.2, 1.8, pineMat, false);
+      });
 
-      // Soft cool moonlight illuminating the Platabush cobblestone clearing so it's spooky yet crisp!
-      const moonLight = new THREE.PointLight(0xd8e4ff, 1.55, 34, 1.15);
+      // Soft cool moonlight illuminating the cobblestone clearing & cave mouth
+      const moonLight = new THREE.PointLight(0xd8e4ff, 1.65, 38, 1.15);
       moonLight.userData._clsOwn = true;
-      moonLight.position.set(ox, 11.5, oz + 2.0);
+      moonLight.position.set(ox, 12.0, oz + 1.5);
       hg.add(moonLight);
 
-      // 5 Authentic Scrawled White Slender Pages
+      // 8. 5 AUTHENTIC SCRAWLED WHITE SLENDER PAGES MATCHING s06, s26, s28, s29, s07
       const noteSpecs = [
-        { x: rx + 4.4,  z: rz + 1.3,  y: 2.8, ry: 0,           l1: 'ALWAYS WATCHES', l2: 'NO EYES' },
-        { x: sx,        z: sz - 1.85, y: 2.7, ry: 0,           l1: "DON'T LOOK",     l2: 'RUN AWAY' },
-        { x: tx0 + 2.2, z: tz0,       y: 2.7, ry: -Math.PI/2,  l1: 'NO NO NO NO',    l2: 'NO NO NO' },
-        { x: ox - 10.0, z: oz + 9.2,  y: 2.7, ry: 0.4,         l1: 'FOLLOWS YOU',    l2: 'BEHIND U' },
-        { x: ox + 9.0,  z: oz + 10.2, y: 2.7, ry: -0.4,        l1: 'HELP ME',        l2: '' }
+        { x: chestX,    z: chestZ + 0.1, y: 2.55, ry: 0,           l1: 'ALWAYS WATCHES', l2: 'NO EYES' }, // Page 1: above wooden chest (s26)
+        { x: cx0,       z: cz0 - 3.6,    y: 2.75, ry: 0,           l1: 'NO NO NO NO',    l2: 'NO NO NO' }, // Page 2: inside dark stone cave (s28)
+        { x: hx + 2.0,  z: hz + 1.6,     y: 2.65, ry: Math.PI / 2, l1: "DON'T LOOK",     l2: 'RUN AWAY' }, // Page 3: by the small white cabin (s29)
+        { x: ax + 0.5,  z: az + 1.8,     y: 2.65, ry: Math.PI,     l1: 'HELP ME',        l2: '' },         // Page 4: in Creeper's stone corner (s06)
+        { x: ox - 8.0,  z: oz + 14.2,    y: 2.75, ry: 0.25,        l1: 'FOLLOWS YOU',    l2: 'BEHIND U' }  // Page 5: deep forest tree (s07)
       ];
       noteSpecs.forEach((n, i) => {
         const grp = new THREE.Group();
@@ -2670,15 +2861,15 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       });
 
       // Player's warm flashlight beam + subtle close fill
-      flashlight = new THREE.PointLight(0xfff1d6, 2.3, 18, 1.35);
+      flashlight = new THREE.PointLight(0xfff1d6, 2.4, 20, 1.3);
       flashlight.userData._clsOwn = true;
       hg.add(flashlight);
-      fillLight = new THREE.PointLight(0x9ab3d8, 0.75, 9, 1.4);
+      fillLight = new THREE.PointLight(0x9ab3d8, 0.8, 10, 1.35);
       fillLight.userData._clsOwn = true;
       hg.add(fillLight);
 
-      // Episode cameos in Slenderman forest:
-      // (a) Skeleton with cool black sunglasses (s01-s04)
+      // 9. EPISODE CAMEOS:
+      // (a) Skeleton with cool black sunglasses walking near the west forest hedge/trees (s01-s04)
       const skelGrp = new THREE.Group();
       const boneMat = new THREE.MeshLambertMaterial({ color: 0xd8dce0, emissive: 0x26282b });
       const boneDark = new THREE.MeshLambertMaterial({ color: 0x8b9096 });
@@ -2690,17 +2881,16 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       const sArmL = new THREE.Mesh(BOX, boneMat); sArmL.scale.set(0.12, 0.64, 0.12); sArmL.position.set(-0.32, 1.04, 0); skelGrp.add(sArmL);
       const sArmR = new THREE.Mesh(BOX, boneMat); sArmR.scale.set(0.12, 0.64, 0.12); sArmR.position.set( 0.32, 1.04, 0); skelGrp.add(sArmR);
       const sHead = new THREE.Mesh(BOX, boneMat); sHead.scale.set(0.48, 0.48, 0.48); sHead.position.y = 1.62; skelGrp.add(sHead);
-      // Black pixelated sunglasses with white lens shine
       const sgBar = new THREE.Mesh(BOX, shadeMat); sgBar.scale.set(0.52, 0.08, 0.06); sgBar.position.set(0, 1.66, 0.26); skelGrp.add(sgBar);
       const sgL = new THREE.Mesh(BOX, shadeMat); sgL.scale.set(0.18, 0.13, 0.06); sgL.position.set(-0.13, 1.62, 0.26); skelGrp.add(sgL);
       const sgR = new THREE.Mesh(BOX, shadeMat); sgR.scale.set(0.18, 0.13, 0.06); sgR.position.set( 0.13, 1.62, 0.26); skelGrp.add(sgR);
       const shL = new THREE.Mesh(BOX, shineMat); shL.scale.set(0.05, 0.04, 0.07); shL.position.set(-0.17, 1.65, 0.27); skelGrp.add(shL);
       const shR = new THREE.Mesh(BOX, shineMat); shR.scale.set(0.05, 0.04, 0.07); shR.position.set( 0.09, 1.65, 0.27); skelGrp.add(shR);
-      skelGrp.position.set(ox - 5.2, 1.26, oz + 3.8);
-      skelGrp.rotation.y = 0.55;
+      skelGrp.position.set(ox - 8.5, 1.26, oz + 5.0);
+      skelGrp.rotation.y = 0.85;
       hg.add(skelGrp);
 
-      // (b) Creeper beside the HELP ME note (ox + 9.0, oz + 10.2)
+      // (b) Creeper cowering in the cobblestone corner alley with "HELP ME" note (s06)
       const crpGrp = new THREE.Group();
       const crpGreen = new THREE.MeshLambertMaterial({ color: 0x3eb83e, emissive: 0x0c280c });
       const crpFace = new THREE.MeshBasicMaterial({ color: 0x0b0e0b });
@@ -2715,11 +2905,11 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       const helpSign = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.55), makeSlenderNoteMat('HELP ME', ''));
       helpSign.position.set(0, 2.02, 0.18);
       crpGrp.add(helpSign);
-      crpGrp.position.set(ox + 7.6, 1.26, oz + 9.4);
+      crpGrp.position.set(ax + 0.5, 1.26, az + 0.6);
       crpGrp.rotation.y = -2.35;
       hg.add(crpGrp);
 
-      // (c) Herobrine waiting by the LOSER PORTAL to take failed students (s10)
+      // (c) Herobrine waiting beside the LOSER PORTAL (s10)
       const hbGrp = new THREE.Group();
       const hbShirt = new THREE.MeshLambertMaterial({ color: 0x00a8b5, emissive: 0x002428 });
       const hbPants = new THREE.MeshLambertMaterial({ color: 0x3b3fb0, emissive: 0x0c0e28 });
@@ -2739,20 +2929,36 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       hbGrp.rotation.y = -0.8;
       hg.add(hbGrp);
 
+      // 10. SLENDERMAN PROGRESSIVE REVEAL STATE (Starts HIDDEN — NEVER instant kills!)
       enemy = buildBlockySlender();
-      enemyPos = { x: ox + 5.5, y: 1.26, z: oz - 5.2, speed: 2.75, tpCd: 5.5 };
+      enemy.visible = false; // Hidden at start until Stage 1 far sighting!
+      enemyPos = { x: ox - 14.0, y: 1.26, z: oz - 14.0, speed: 1.85 };
       enemy.position.set(enemyPos.x, enemyPos.y, enemyPos.z);
       hg.add(enemy);
-      podText.position.set(enemyPos.x - 2.3, enemyPos.y + 2.6, enemyPos.z + 0.3);
+
+      slenderState = {
+        phase: 'hidden',      // 'hidden' | 'far_sighting' | 'mid_sighting' | 'near_sighting' | 'stalking'
+        stage: 0,             // 0=intro hidden, 1=far, 2=mid, 3=near, 4=stalking
+        sightingsDone: 0,
+        phaseTimer: 3.2,      // 3.2s grace period at start before first distant sighting
+        stareTimer: 0,
+        staticBurst: 0,
+        droneCd: 0,
+        staticLevel: 0,
+        warningText: '',
+        treeSpots: treeCoords.map(([tx, tz]) => ({ x: ox + tx, z: oz + tz }))
+      };
+
       G.x = ox; G.y = 1.5; G.z = oz + 8.5; G.vy = 0; G.yaw = Math.PI;
-      timer = 65;
+      timer = 85;
     }
 
     st.horror = {
       kind, group: hg, ox, oz, items, collected: 0, total: items.length,
       timer, enemy, enemyPos, exitPos, closetPos, creakPos, padlocks, doorMesh,
       flashlight, fillLight, hiding: false, hideTimer: 0, hideCd: 0, creakCd: 0,
-      savedPos, savedBg, savedFog, addedPlatforms
+      savedPos, savedBg, savedFog, addedPlatforms,
+      colliders, bounds, navNodes, navAdj, stairInfo, slender: slenderState, podText
     };
     st.phase = 'horror';
     horrorHudEl.classList.remove('hidden');
@@ -2762,7 +2968,7 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
     if (M.camera) M.camera.position.set(G.x, G.y + 4.0, G.z + 6.2);
     M.toast && M.toast(kind === 'granny'
       ? '👵 GRANNY HOUSE (2 Floors): Hide in the birch closet! Find 3 keys & escape the iron exit!'
-      : '🌲 SLENDERMAN: Explore the clearing, stone ruins & shed — find all 5 pages!');
+      : '🌲 SLENDER FOREST: Find all 5 pages... watch the trees when the camera static rises!');
   }
 
   function updateHorrorHud() {
@@ -3149,18 +3355,38 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
       if (st.potionEffect.left <= 0) clearPotionEffect();
     }
 
-    // 6. Horror mini-level loop
-    // 5. Horror mini-level loop (Granny House + Slender Cabin & Forest)
+    // 6. Horror mini-level loop (Granny Ground-Nav + Solid Walls, Slenderman Progressive Reveal)
     if (st.horror) {
       const H = st.horror;
       const hBg = H.kind === 'granny' ? 0x28395c : 0x05080f;
       if (scene.background) scene.background.setHex(hBg);
-      if (scene.fog) { scene.fog.color.setHex(hBg); scene.fog.near = H.kind === 'granny' ? 14 : 7; scene.fog.far = H.kind === 'granny' ? 48 : 32; }
+      if (scene.fog) { scene.fog.color.setHex(hBg); scene.fog.near = H.kind === 'granny' ? 14 : 10; scene.fog.far = H.kind === 'granny' ? 48 : 40; }
+
+      // Enforce solid horizontal wall/furniture/tree collision for the PLAYER!
+      if (H.colliders && H.colliders.length) {
+        resolveHorizontalColliders(G, 0.36, 1.7, H.colliders, H.bounds);
+      }
+      // Smooth stair support for player on Granny's oak staircase
+      if (H.kind === 'granny' && H.stairInfo) {
+        const si = H.stairInfo;
+        if (G.x >= si.minX + 0.1 && G.x <= si.maxX - 0.1 && G.z >= si.zBot && G.z <= si.zTop) {
+          const frac = Math.max(0, Math.min(1, (G.z - si.zBot) / (si.zTop - si.zBot)));
+          const stairY = si.yBot + frac * (si.yTop - si.yBot);
+          if (G.y < stairY && G.y >= stairY - 0.95) {
+            G.y = stairY;
+            if (G.vy < 0) G.vy = 0;
+            G.onGround = true;
+          }
+        }
+      }
+
       H.timer -= dt;
       if (H.timer <= 0) {
         finishHorror(false, true);
         return;
       }
+
+      // Collect keys / pages
       for (const it of H.items) {
         if (it.got) continue;
         if (it.spin) it.spin.rotation.y = nowSec * 2.6;
@@ -3188,6 +3414,7 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
           }
         }
       }
+
       if (H.kind === 'granny') {
         if (H.hideCd > 0) H.hideCd -= dt;
         if (H.creakCd > 0) H.creakCd -= dt;
@@ -3203,70 +3430,264 @@ body.slender-bw canvas{filter:grayscale(1) contrast(1.15);}
           H.creakCd = 4.5;
           audio.tone(180, 0.14, 'sawtooth', 0.06, 0);
           audio.tone(130, 0.18, 'sawtooth', 0.05, 0.10);
-          H.enemyPos.alertT = 3.5;
+          H.enemyPos.alertT = 4.5;
           H.enemyPos.alertX = H.creakPos.x;
+          H.enemyPos.alertY = H.creakPos.y;
           H.enemyPos.alertZ = H.creakPos.z;
+          H.enemyPos.pathTimer = 0;
           M.toast && M.toast('⚠️ CREAK! Granny heard the loose plank!');
         }
         if (H.collected >= H.total && H.exitPos && Math.hypot(G.x - H.exitPos.x, G.z - H.exitPos.z) < 2.3 && Math.abs(G.y - (H.exitPos.y ?? 1.26)) < 2.2) {
           finishHorror(true);
           return;
         }
-      }
-      if (H.kind === 'slender' && H.flashlight) {
-        const yaw = G.yaw || 0;
-        H.flashlight.position.set(G.x + Math.sin(yaw) * 2.6, G.y + 1.9, G.z + Math.cos(yaw) * 2.6);
-        if (H.fillLight) H.fillLight.position.set(G.x, G.y + 2.2, G.z);
-      }
-      const ep = H.enemyPos;
-      let tx = G.x, tz = G.z;
-      if (H.kind === 'granny' && H.hiding) {
-        tx = H.ox + 6.5; tz = H.oz - 2.0;
-      } else if (H.kind === 'granny' && ep.alertT > 0) {
-        ep.alertT -= dt;
-        tx = ep.alertX; tz = ep.alertZ;
-      }
-      const dx = tx - ep.x, dz = tz - ep.z;
-      const dist = Math.hypot(dx, dz) || 0.01;
-      const pDist = Math.hypot(G.x - ep.x, G.z - ep.z);
-      if (H.kind === 'granny') {
-        const spd = (ep.alertT > 0 && !H.hiding) ? ep.speed * 1.18 : ep.speed;
-        const targetY = H.hiding ? 1.26 : (G.y > 4.0 ? 5.46 : 1.26);
-        ep.x += (dx / dist) * spd * dt;
-        ep.z += (dz / dist) * spd * dt;
-        ep.y += Math.sign(targetY - ep.y) * Math.min(Math.abs(targetY - ep.y), dt * 2.4);
-        if (H.enemy.userData.armR) H.enemy.userData.armR.rotation.x = Math.sin(nowSec * 7.5) * 0.35;
-        if (H.enemy.userData.footL) H.enemy.userData.footL.position.z = Math.sin(nowSec * 7.5) * 0.14;
-        if (H.enemy.userData.footR) H.enemy.userData.footR.position.z = -Math.sin(nowSec * 7.5) * 0.14;
-      } else {
-        ep.x += (dx / dist) * ep.speed * 0.72 * dt;
-        ep.z += (dz / dist) * ep.speed * 0.72 * dt;
-        ep.tpCd -= dt;
-        if (ep.tpCd <= 0) {
-          ep.tpCd = 5.0;
-          const ang = Math.random() * Math.PI * 2;
-          ep.x = Math.max(H.ox - 16, Math.min(H.ox + 16, G.x + Math.cos(ang) * 9.0));
-          ep.z = Math.max(H.oz - 16, Math.min(H.oz + 16, G.z + Math.sin(ang) * 9.0));
+
+        // --- GRANNY GROUND-ONLY WAYPOINT NAVIGATION & SOLID WALL COLLISION ---
+        const ep = H.enemyPos;
+        const F1 = 1.26, F2 = 5.46;
+        const si = H.stairInfo;
+        let tgtX = G.x, tgtY = G.y > 3.6 ? F2 : F1, tgtZ = G.z;
+        let chasing = true;
+        if (H.hiding) {
+          chasing = false;
+          const pNode = H.navNodes[ep.patrolList[ep.patrolIdx % ep.patrolList.length]];
+          tgtX = pNode.x; tgtY = pNode.y; tgtZ = pNode.z;
+          if (Math.hypot(ep.x - tgtX, ep.z - tgtZ) < 0.9 && Math.abs(ep.y - tgtY) < 0.8) {
+            ep.patrolIdx = (ep.patrolIdx + 1) % ep.patrolList.length;
+            ep.pathTimer = 0;
+          }
+        } else if (ep.alertT > 0) {
+          ep.alertT -= dt;
+          tgtX = ep.alertX; tgtY = ep.alertY ?? F2; tgtZ = ep.alertZ;
         }
-        if (st.scareFx && pDist < 9.5) {
-          const op = Math.min(0.65, ((9.5 - pDist) / 9.5) * 0.65) * (0.75 + Math.random() * 0.25);
-          staticEl.style.opacity = op.toFixed(2);
+
+        const sameFloor = Math.abs(ep.y - tgtY) < 0.8;
+        const directClear = sameFloor && hasClearFloorPath(ep.x, ep.z, tgtX, tgtZ, ep.y, 0.44, H.colliders);
+        let moveX = tgtX, moveZ = tgtZ;
+
+        if (!directClear && H.navNodes && H.navAdj) {
+          ep.pathTimer -= dt;
+          if (ep.pathTimer <= 0 || !ep.path || ep.path.length === 0) {
+            const sNode = nearestNavNode(H.navNodes, ep.x, ep.y, ep.z);
+            const gNode = nearestNavNode(H.navNodes, tgtX, tgtY, tgtZ);
+            ep.path = findNavPath(H.navNodes, H.navAdj, sNode, gNode);
+            ep.pathTimer = 0.45;
+          }
+          while (ep.path.length > 0) {
+            const wp = H.navNodes[ep.path[0]];
+            if (Math.hypot(ep.x - wp.x, ep.z - wp.z) < 0.55 && Math.abs(ep.y - wp.y) < 1.1) {
+              ep.path.shift();
+            } else {
+              break;
+            }
+          }
+          if (ep.path.length > 0) {
+            const wp = H.navNodes[ep.path[0]];
+            moveX = wp.x; moveZ = wp.z;
+          }
+        } else {
+          ep.path = [];
+        }
+
+        const dx = moveX - ep.x, dz = moveZ - ep.z;
+        const dist = Math.hypot(dx, dz) || 0.001;
+        const spd = (ep.alertT > 0 && !H.hiding) ? ep.speed * 1.16 : ep.speed;
+        const stepDist = Math.min(dist, spd * dt);
+        ep.x += (dx / dist) * stepDist;
+        ep.z += (dz / dist) * stepDist;
+
+        // Lock Granny's feet strictly to floor F1, stairs slope, or floor F2 — NEVER flying!
+        if (si && ep.x >= si.minX - 0.15 && ep.x <= si.maxX + 0.15 && ep.z >= si.zBot && ep.z <= si.zTop) {
+          const frac = Math.max(0, Math.min(1, (ep.z - si.zBot) / (si.zTop - si.zBot)));
+          ep.y = si.yBot + frac * (si.yTop - si.yBot);
+        } else {
+          ep.y = ep.y > (F1 + F2) * 0.5 ? F2 : F1;
+        }
+
+        // Resolve wall/railing/furniture collisions & house interior bounds
+        const hitWall = resolveHorizontalColliders(ep, 0.42, 1.8, H.colliders, H.bounds);
+        if (hitWall) ep.pathTimer = 0; // replan via waypoints immediately if bumped
+
+        // Walking animation (arm swing + subtle body step bob, feet stay planted on floor)
+        if (H.enemy.userData.armR) H.enemy.userData.armR.rotation.x = Math.sin(nowSec * 7.5) * 0.35;
+        H.enemy.position.set(ep.x, ep.y, ep.z);
+        if (dist > 0.05) H.enemy.rotation.y = Math.atan2(dx, dz);
+
+        const pDist = Math.hypot(G.x - ep.x, G.z - ep.z);
+        if (!H.hiding && pDist < 1.35 && Math.abs(G.y - ep.y) < 1.75) {
+          finishHorror(false, false);
+          return;
+        }
+      } else {
+        // --- SLENDERMAN PROGRESSIVE REVEAL & STALKING SYSTEM ---
+        if (H.flashlight) {
+          const yaw = G.yaw || 0;
+          H.flashlight.position.set(G.x + Math.sin(yaw) * 2.6, G.y + 1.9, G.z + Math.cos(yaw) * 2.6);
+          if (H.fillLight) H.fillLight.position.set(G.x, G.y + 2.2, G.z);
+        }
+        const ep = H.enemyPos;
+        const SL = H.slender;
+        const pickTreeSpot = (minD, maxD) => {
+          const fwdX = Math.sin(G.yaw || 0), fwdZ = Math.cos(G.yaw || 0);
+          let best = null, bestScore = -Infinity;
+          for (const t of SL.treeSpots) {
+            // Stand partly peeking beside the tree trunk
+            const px = t.x + (t.x > G.x ? -1.05 : 1.05);
+            const pz = t.z + (t.z > G.z ? -0.95 : 0.95);
+            const d = Math.hypot(px - G.x, pz - G.z);
+            if (d < minD || d > maxD) continue;
+            const dot = ((px - G.x) * fwdX + (pz - G.z) * fwdZ) / (d || 1);
+            // Prefer ahead/side trees so player actually sees him between trees!
+            const sc = dot * 2.0 + Math.random() * 0.9;
+            if (sc > bestScore) { bestScore = sc; best = { x: px, z: pz }; }
+          }
+          if (!best) {
+            const ang = (G.yaw || 0) + (Math.random() - 0.5) * 1.1;
+            const d = (minD + maxD) * 0.5;
+            best = {
+              x: Math.max(H.bounds.minX + 1.5, Math.min(H.bounds.maxX - 1.5, G.x + Math.sin(ang) * d)),
+              z: Math.max(H.bounds.minZ + 1.5, Math.min(H.bounds.maxZ - 1.5, G.z + Math.cos(ang) * d))
+            };
+          }
+          return best;
+        };
+
+        SL.phaseTimer -= dt;
+        if (SL.staticBurst > 0) SL.staticBurst = Math.max(0, SL.staticBurst - dt);
+
+        if (SL.phase === 'hidden') {
+          H.enemy.visible = false;
+          if (H.podText) H.podText.visible = false;
+          SL.stareTimer = Math.max(0, SL.stareTimer - dt * 1.5);
+          if (SL.phaseTimer <= 0) {
+            // Escalate stage: 0->1 (far), 1->2 (mid), 2->3 (near), 3+ -> 4 (stalking)
+            const nextStage = (SL.sightingsDone >= 3 || H.collected >= 3) ? 4 : Math.min(3, SL.sightingsDone + 1);
+            SL.stage = nextStage;
+            let spot;
+            if (nextStage === 1) {
+              SL.phase = 'far_sighting';
+              spot = pickTreeSpot(15.5, 21.0);
+              SL.phaseTimer = 6.5;
+              SL.warningText = '👁️ Something is watching between the trees...';
+              M.toast && M.toast(SL.warningText);
+            } else if (nextStage === 2) {
+              SL.phase = 'mid_sighting';
+              spot = pickTreeSpot(10.5, 14.0);
+              SL.phaseTimer = 6.2;
+              SL.warningText = '⚠️ Static rising... he is getting closer!';
+              M.toast && M.toast(SL.warningText);
+            } else if (nextStage === 3) {
+              SL.phase = 'near_sighting';
+              spot = pickTreeSpot(6.4, 8.8);
+              SL.phaseTimer = 5.8;
+              SL.warningText = '🚨 HE IS CLOSE! Look away & keep moving!';
+              M.toast && M.toast(SL.warningText);
+            } else {
+              SL.phase = 'stalking';
+              spot = pickTreeSpot(7.0, 10.5);
+              SL.phaseTimer = 6.0;
+              SL.warningText = '☠️ SLENDERMAN IS HUNTING YOU! RUN!';
+              M.toast && M.toast(SL.warningText);
+            }
+            ep.x = spot.x; ep.y = 1.26; ep.z = spot.z;
+            H.enemy.visible = true;
+            SL.staticBurst = 0.25;
+            if (st.scareFx) audio.slenderDrone(0.25 * nextStage);
+          }
+        } else {
+          // Visible during far_sighting / mid_sighting / near_sighting / stalking
+          H.enemy.visible = true;
+          const dx = G.x - ep.x, dz = G.z - ep.z;
+          const pDist = Math.hypot(dx, dz) || 0.01;
+          // Check if player is facing / looking toward Slenderman
+          const fwdX = Math.sin(G.yaw || 0), fwdZ = Math.cos(G.yaw || 0);
+          const toSlX = (ep.x - G.x) / pDist, toSlZ = (ep.z - G.z) / pDist;
+          const lookDot = fwdX * toSlX + fwdZ * toSlZ;
+          const lookingAt = lookDot > 0.55;
+
+          if (lookingAt) SL.stareTimer += dt;
+          else SL.stareTimer = Math.max(0, SL.stareTimer - dt * 1.2);
+
+          if (SL.phase === 'stalking') {
+            // Slowly drifts closer when stalking (pauses slightly if stared at)
+            const moveSpd = lookingAt ? ep.speed * 0.45 : ep.speed;
+            ep.x += (dx / pDist) * moveSpd * dt;
+            ep.z += (dz / pDist) * moveSpd * dt;
+            resolveHorizontalColliders(ep, 0.35, 2.5, H.colliders, H.bounds);
+            if (SL.phaseTimer <= 0) {
+              // Blink-teleport to another nearby tree
+              SL.phase = 'hidden';
+              SL.phaseTimer = 2.0;
+              SL.staticBurst = 0.3;
+              H.enemy.visible = false;
+            }
+          } else {
+            // Far / Mid / Near sighting: vanish in static if looked at too long, approached, or timer expires!
+            const vanishStare = SL.stage === 1 ? 1.8 : (SL.stage === 2 ? 2.0 : 2.9);
+            const vanishDist  = SL.stage === 1 ? 11.5 : (SL.stage === 2 ? 6.8 : 0); // Stage 3 doesn't auto-vanish on close approach
+            const shouldVanish =
+              SL.phaseTimer <= 0 ||
+              (SL.stage <= 2 && SL.stareTimer >= vanishStare) ||
+              (vanishDist > 0 && pDist < vanishDist);
+            if (shouldVanish) {
+              SL.sightingsDone++;
+              SL.phase = 'hidden';
+              SL.phaseTimer = SL.stage === 1 ? 3.2 : 2.8;
+              SL.stareTimer = 0;
+              SL.staticBurst = 0.35;
+              H.enemy.visible = false;
+              if (st.scareFx) audio.slenderDrone(0.45);
+            }
+          }
+
+          // Catch conditions (NEVER on Stage 1 or 2! Only Stage 3 prolonged close stare OR Stage 4 close catch)
+          const caughtByStare = H.enemy.visible && SL.stage >= 3 && pDist < 9.5 && SL.stareTimer >= 2.8;
+          const caughtByTouch = H.enemy.visible && SL.stage >= 4 && pDist < 1.85;
+          if (caughtByStare || caughtByTouch) {
+            finishHorror(false, false);
+            return;
+          }
+
+          // Update tendrils, position, rotation & floating red "PLAY or DIE" (s07)
+          if (H.enemy.userData.tendrils) {
+            H.enemy.userData.tendrils.forEach((td, i) => {
+              const s = i < 2 ? -1 : 1;
+              td.rotation.z = s * (0.52 + (i % 2) * 0.30 + Math.sin(nowSec * 2.2 + i) * 0.12);
+            });
+          }
+          H.enemy.position.set(ep.x, ep.y, ep.z);
+          H.enemy.rotation.y = Math.atan2(dx, dz);
+          if (H.podText) {
+            H.podText.visible = H.enemy.visible;
+            H.podText.position.set(ep.x, ep.y + 3.85, ep.z);
+            if (M.camera) H.podText.lookAt(M.camera.position);
+          }
+
+          // Proximity static + audio drone
+          const prox = Math.max(0, Math.min(1, (22 - pDist) / 18));
+          const stageFloor = SL.stage === 1 ? 0.08 : (SL.stage === 2 ? 0.22 : (SL.stage === 3 ? 0.38 : 0.48));
+          const targetStatic = H.enemy.visible
+            ? Math.min(0.78, Math.max(stageFloor, prox * 0.65) + (lookingAt ? 0.12 : 0))
+            : 0;
+          SL.staticLevel = Math.max(targetStatic, SL.staticBurst > 0 ? 0.52 : 0);
+
+          SL.droneCd -= dt;
+          if (st.scareFx && H.enemy.visible && SL.droneCd <= 0) {
+            audio.slenderDrone(SL.staticLevel);
+            SL.droneCd = Math.max(0.45, 1.5 - SL.staticLevel * 1.1);
+          }
+        }
+
+        // Apply camcorder static overlay
+        const op = st.scareFx ? Math.max(SL.staticLevel, SL.staticBurst > 0 ? 0.48 : 0) : 0;
+        if (op > 0.02) {
+          staticEl.style.opacity = (op * (0.78 + Math.random() * 0.22)).toFixed(2);
         } else {
           staticEl.style.opacity = '0';
+          SL.staticLevel = 0;
         }
       }
-      if (H.kind === 'slender' && H.enemy.userData.tendrils) {
-        H.enemy.userData.tendrils.forEach((td, i) => {
-          const s = i < 2 ? -1 : 1;
-          td.rotation.z = s * (0.52 + (i % 2) * 0.30 + Math.sin(nowSec * 2.2 + i) * 0.12);
-        });
-      }
-      H.enemy.position.set(ep.x, ep.y ?? 1.26, ep.z);
-      H.enemy.rotation.y = Math.atan2(dx, dz);
-      if (!H.hiding && pDist < 1.35 && Math.abs(G.y - (ep.y ?? 1.26)) < 2.2) {
-        finishHorror(false, false);
-        return;
-      }
+
       if (hudAccum < 0.05) updateHorrorHud();
     }
   }

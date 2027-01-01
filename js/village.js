@@ -1,6 +1,7 @@
 // Character Village Arena (9 Character Houses + 25-Dish Kitchen + Bottomless Fridge)
 // Modular add-on for Monster School Infinite Parkour (zero edits to game.js)
 import * as THREE from '../vendor/three.module.js';
+import { createNyVillage } from './nyvillage.js';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 
@@ -152,6 +153,7 @@ export const DISHES = [
   { id: 'milkshake',     ico: '🥤', name: 'Milkshake',     ing: ['milk', 'ice', 'berries'],            color: 0xe599f7, accent: 0xffffff },
   { id: 'smoothie',      ico: '🫐', name: 'Smoothie',      ing: ['berries', 'apple', 'ice'],           color: 0x7048e8, accent: 0xff6b6b },
   { id: 'popcorn',       ico: '🍿', name: 'Popcorn',       ing: ['corn', 'butter'],                    color: 0xfff3b0, accent: 0xe63946 },
+  { id: 'cooked_fish',   ico: '🐟', name: 'Cooked Fish',   ing: ['fish', 'lemon'],                   color: 0xe0b070, accent: 0xffe066 },
   { id: 'cupcake',       ico: '🧁', name: 'Cupcake',       ing: ['flour', 'sugar', 'egg', 'berries'],  color: 0xff9ec7, accent: 0x7048e8 }
 ];
 
@@ -162,25 +164,25 @@ export const HOUSE_DEFS = [
   // Left side (facing +X toward road)
   {
     id: 'creeper', char: 'Creeper', title: "CREEPER'S HOUSE", sub: '2 Floors · Creeper Green',
-    side: 'left', cx: -14, cz: -4, yaw: Math.PI / 2, w: 10, d: 10, floors: 2, floorH: 4.0, doorW: 2.4, doorH: 3.1,
+    side: 'left', cx: -15.5, cz: -4, yaw: Math.PI / 2, w: 13, d: 13, floors: 2, floorH: 4.0, doorW: 2.4, doorH: 3.1,
     wallCol: 0x4fbf3a, trimCol: 0x2e8222, roofCol: 0x246b1b, floorCol: 0x6b9e56,
     bedCol: 0x3ba832, rugCol: 0x2d6a4f, winGlow: 0xa9ff70, signBg: '#1e5c1a', face: 'creeper'
   },
   {
     id: 'zombie', char: 'Zombie', title: "ZOMBIE'S HOUSE", sub: '2 Floors · Teal & Moss',
-    side: 'left', cx: -14, cz: -24, yaw: Math.PI / 2, w: 10, d: 10, floors: 2, floorH: 4.0, doorW: 2.4, doorH: 3.1,
+    side: 'left', cx: -15.5, cz: -24, yaw: Math.PI / 2, w: 13, d: 13, floors: 2, floorH: 4.0, doorW: 2.4, doorH: 3.1,
     wallCol: 0x2a9d9a, trimCol: 0x4c8a3a, roofCol: 0x3b3f8f, floorCol: 0x8d6e4e,
     bedCol: 0x2a9d9a, rugCol: 0x3b3f8f, winGlow: 0xffe082, signBg: '#1b6361', face: null
   },
   {
     id: 'skeleton', char: 'Skeleton', title: "SKELETON'S HOUSE", sub: '2 Floors · Bone Quartz',
-    side: 'left', cx: -14, cz: -44, yaw: Math.PI / 2, w: 10, d: 10, floors: 2, floorH: 4.0, doorW: 2.4, doorH: 3.1,
+    side: 'left', cx: -15.5, cz: -44, yaw: Math.PI / 2, w: 13, d: 13, floors: 2, floorH: 4.0, doorW: 2.4, doorH: 3.1,
     wallCol: 0xe2dfd7, trimCol: 0x9e9a91, roofCol: 0x6d6a64, floorCol: 0xc4bfb4,
     bedCol: 0xd9d4c7, rugCol: 0x7a756c, winGlow: 0xfff0b3, signBg: '#4a4843', face: null
   },
   {
     id: 'slime', char: 'Slime', title: "SLIME'S HOUSE", sub: '2 Floors · Bouncy Slime',
-    side: 'left', cx: -14, cz: -64, yaw: Math.PI / 2, w: 10, d: 10, floors: 2, floorH: 4.0, doorW: 2.4, doorH: 3.1,
+    side: 'left', cx: -15.5, cz: -64, yaw: Math.PI / 2, w: 13, d: 13, floors: 2, floorH: 4.0, doorW: 2.4, doorH: 3.1,
     wallCol: 0x6fdc5a, trimCol: 0x44a836, roofCol: 0x88f073, floorCol: 0x5bc248,
     bedCol: 0x88f073, rugCol: 0x3f9a34, winGlow: 0xb8ff99, signBg: '#2b7a24', face: 'slime'
   },
@@ -188,26 +190,26 @@ export const HOUSE_DEFS = [
   // Right side (facing -X toward road)
   {
     id: 'wither', char: 'Wither Skeleton', title: "WITHER SKELETON'S HOUSE", sub: '3 Floors · Dark Fortress',
-    side: 'right', cx: 14, cz: -4, yaw: -Math.PI / 2, w: 10, d: 10, floors: 3, floorH: 4.0, doorW: 2.4, doorH: 3.1,
+    side: 'right', cx: 15.5, cz: -4, yaw: -Math.PI / 2, w: 13, d: 13, floors: 3, floorH: 4.0, doorW: 2.4, doorH: 3.1,
     wallCol: 0x303036, trimCol: 0x1c1c20, roofCol: 0x4a2024, floorCol: 0x3f3d42,
     bedCol: 0x6e2323, rugCol: 0x264d2c, winGlow: 0x69ff8a, signBg: '#1a1a1f', face: null
   },
   {
     id: 'enderman', char: 'Enderman', title: "ENDERMAN'S HOUSE", sub: '3 Floors · Tall Obsidian',
-    side: 'right', cx: 14, cz: -24, yaw: -Math.PI / 2, w: 10, d: 10, floors: 3, floorH: 4.2, doorW: 2.4, doorH: 3.3,
+    side: 'right', cx: 15.5, cz: -24, yaw: -Math.PI / 2, w: 13, d: 13, floors: 3, floorH: 4.2, doorW: 2.4, doorH: 3.3,
     wallCol: 0x1b1626, trimCol: 0x9c36b5, roofCol: 0x2b1942, floorCol: 0x2d243b,
     bedCol: 0xae3ec9, rugCol: 0x5f2c82, winGlow: 0xe599f7, signBg: '#2a123d', face: 'enderman'
   },
   {
     id: 'pigman', char: 'Zombie Pigman', title: "ZOMBIE PIGMAN'S HOUSE", sub: '2 Floors · Nether & Gold',
-    side: 'right', cx: 14, cz: -44, yaw: -Math.PI / 2, w: 10, d: 10, floors: 2, floorH: 4.0, doorW: 2.4, doorH: 3.1,
+    side: 'right', cx: 15.5, cz: -44, yaw: -Math.PI / 2, w: 13, d: 13, floors: 2, floorH: 4.0, doorW: 2.4, doorH: 3.1,
     wallCol: 0x7d3238, trimCol: 0xf0c435, roofCol: 0x591e24, floorCol: 0x6e433c,
     bedCol: 0xe89eb0, rugCol: 0xd4a428, winGlow: 0xffb84d, signBg: '#5e1e24', face: null
   },
   {
     // BIG WHITE GHAST MANSION! Extra huge rooms, doorways & stairs so Ghast never gets stuck!
     id: 'ghast', char: 'Ghast', title: "GHAST'S HOUSE", sub: '2 XL Floors · Ghast-Sized!',
-    side: 'right', cx: 17, cz: -68, yaw: -Math.PI / 2, w: 16, d: 16, floors: 2, floorH: 5.8, doorW: 4.6, doorH: 4.9,
+    side: 'right', cx: 19.5, cz: -68, yaw: -Math.PI / 2, w: 21, d: 21, floors: 2, floorH: 5.8, doorW: 4.6, doorH: 4.9,
     wallCol: 0xf2f4f7, trimCol: 0xd2d8e0, roofCol: 0xe3e8ef, floorCol: 0xe6ebf0,
     bedCol: 0xffffff, rugCol: 0x9cc3ee, winGlow: 0xfff5d6, signBg: '#5a6370', face: 'ghast', isGhastHouse: true
   },
@@ -215,7 +217,7 @@ export const HOUSE_DEFS = [
   // End of road (facing +Z straight down the road)
   {
     id: 'herobrine', char: 'Herobrine', title: "HEROBRINE'S HOUSE", sub: '3 Floors · Teacher Manor',
-    side: 'end', cx: 0, cz: -95, yaw: 0, w: 12, d: 12, floors: 3, floorH: 4.2, doorW: 2.8, doorH: 3.3,
+    side: 'end', cx: 0, cz: -96.8, yaw: 0, w: 15.6, d: 15.6, floors: 3, floorH: 4.2, doorW: 2.8, doorH: 3.3,
     wallCol: 0x787e8a, trimCol: 0xf2c94c, roofCol: 0x263859, floorCol: 0x8f8a80,
     bedCol: 0x1d4ed8, rugCol: 0xd9a426, winGlow: 0xffffff, signBg: '#1c2a45', face: 'herobrine'
   }
@@ -391,8 +393,14 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
   }
 
   function updateBasketHud() {
-    if (!inVillageWorld() || G.state !== 'playing' || st.heldIngs.length === 0) {
+    if (!inVillageWorld() || G.state !== 'playing' || (st.heldIngs.length === 0 && !st.heldDish)) {
       basketEl.classList.add('hidden');
+      return;
+    }
+    if (st.heldIngs.length === 0 && st.heldDish) {
+      const hd = st.heldDish;
+      basketEl.innerHTML = `<span>🍽️ In hand: ${hd.isMess ? '🫠 Mystery Mess' : hd.dish.ico + ' ' + hd.dish.name}</span>`;
+      basketEl.classList.remove('hidden');
       return;
     }
     const items = st.heldIngs.map(id => {
@@ -441,6 +449,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     st.heldIngs = [];
     if (st.headSprite && st.headSprite.parent) st.headSprite.parent.remove(st.headSprite);
     st.headSprite = null;
+    refreshHandItem();
     updateBasketHud();
     if (broadcast && Coop && Coop.active && Coop.send) {
       Coop.send({ t: 'vcook', id: Coop.id, act: 'clear' });
@@ -459,6 +468,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     if (Coop && Coop.active && Coop.send) {
       Coop.send({ t: 'vcook', id: Coop.id, act: 'ing', item: ing.id });
     }
+    refreshHandItem();
     if (st.modalOpen === 'fridge') openFridgeModal();
   }
 
@@ -474,6 +484,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     while (house.tableTop.children.length > 0) house.tableTop.remove(house.tableTop.children[0]);
     const mesh = isMess ? buildMysteryMessMesh() : buildDishMesh(dish);
     house.tableTop.add(mesh);
+    house.tableDish = { dish, isMess };
   }
 
   function attachDishToHand(dish, isMess) {
@@ -490,6 +501,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
       arm.add(mesh);
     }
     st.heldDish = { dish, isMess, mesh };
+    refreshHandItem();
   }
 
   function startCooking(dishId) {
@@ -511,8 +523,9 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     if (!c) return;
 
     const isMess = !c.ok;
-    placeDishOnHouseTable(c.house, c.dish, isMess);
+    // v53: the dish goes into your hand; use PLACE ON TABLE to put it on the table
     attachDishToHand(c.dish, isMess);
+    puffSteam(c.house);
 
     if (isMess) {
       setLocalHeadSprite('🫠', 'Mystery Mess!', 7.5, '#ff6b6b');
@@ -521,12 +534,13 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
       try { M.AudioSys && M.AudioSys.sfx('bounce'); } catch (e) {}
     } else {
       setLocalHeadSprite(c.dish.ico, c.dish.name + '!', 7.5, '#5eff7a');
-      if (M.toast) M.toast(`🍳 Cooked ${c.dish.ico} ${c.dish.name}! Placed on the table!`);
+      if (M.toast) M.toast(`🍳 Cooked ${c.dish.ico} ${c.dish.name}! It's in your hand: EAT it or PLACE it on the table.`);
       if (M.spawnBurst) M.spawnBurst(G.x, G.y + 1.3, G.z, 0xffe066, 20, 5);
       try { M.AudioSys && M.AudioSys.sfx('checkpoint'); } catch (e) {}
     }
 
     st.heldIngs = [];
+    refreshHandItem();
     updateBasketHud();
 
     if (Coop && Coop.active && Coop.send) {
@@ -598,6 +612,200 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     document.getElementById('vModalClose').onclick = (e) => { e.stopPropagation(); closeModal(); };
     modalEl.classList.remove('hidden');
   }
+
+
+  // ---------- v53: FRIDGE WITH A SWINGING DOOR ----------
+  function buildFridge(g, def, lx, lz, fridgeM) {
+    const W_ = 1.35, D_ = 1.1, H_ = 2.45;
+    const innerM = mat(0xbfe3f2, { emissive: 0x6fb8d8, emissiveIntensity: 0.35 });
+    // back + sides + top + bottom shell (front is open, closed by the door)
+    addHouseBox(g, def, lx, 0, lz - D_ / 2 + 0.06, W_, H_, 0.12, fridgeM);
+    addHouseBox(g, def, lx - W_ / 2 + 0.06, 0, lz, 0.12, H_, D_, fridgeM);
+    addHouseBox(g, def, lx + W_ / 2 - 0.06, 0, lz, 0.12, H_, D_, fridgeM);
+    addHouseBox(g, def, lx, H_ - 0.1, lz, W_, 0.1, D_, fridgeM);
+    addHouseBox(g, def, lx, 0, lz, W_, 0.1, D_, fridgeM);
+    addHouseBox(g, def, lx, 0.1, lz - 0.05, W_ - 0.24, H_ - 0.2, D_ - 0.2, innerM); // lit inside
+    // shelves + food
+    const foodCols = [0xe63946, 0xffcf40, 0x5bc248, 0xf4f8ff, 0xd49b54, 0x6ba8d6];
+    [0.62, 1.22, 1.82].forEach((sy, r) => {
+      addHouseBox(g, def, lx, sy, lz - 0.04, W_ - 0.26, 0.05, D_ - 0.3, mat(0xe6f4fb));
+      for (let i = 0; i < 3; i++) {
+        addHouseBox(g, def, lx - 0.38 + i * 0.38, sy + 0.05, lz - 0.02, 0.26, 0.3, 0.26, mat(foodCols[(r * 3 + i) % foodCols.length]));
+      }
+    });
+    // door pivot on the left edge of the front face (local +z)
+    const pivot = new THREE.Group();
+    const hp = localToWorld(def, lx - W_ / 2, lz + D_ / 2);
+    pivot.position.set(hp.x, 0, hp.z);
+    pivot.rotation.y = def.yaw;
+    pivot.userData.noMerge = true;
+    const doorM = mat(0xf2f7fb);
+    const leaf = new THREE.Mesh(BOX, doorM);
+    leaf.scale.set(W_, H_, 0.1);
+    leaf.position.set(W_ / 2, H_ / 2, 0.05);
+    pivot.add(leaf);
+    const handle = new THREE.Mesh(BOX, mat(0x708090));
+    handle.scale.set(0.1, 0.7, 0.08);
+    handle.position.set(W_ - 0.2, 1.45, 0.14);
+    pivot.add(handle);
+    const band = new THREE.Mesh(BOX, mat(0xc9d6e0));
+    band.scale.set(W_ - 0.1, 0.06, 0.02);
+    band.position.set(W_ / 2, 1.62, 0.11);
+    pivot.add(band);
+    g.add(pivot);
+    return { pivot, open: 0, want: 0 };
+  }
+
+  // ---------- v53: COOKING HELPERS (ingredient in hand, steam, dish actions) ----------
+  function buildIngredientMesh(ing) {
+    const g = new THREE.Group();
+    const b = new THREE.Mesh(BOX, mat(ing.color));
+    b.scale.set(0.34, 0.3, 0.34); b.position.y = 0.15; g.add(b);
+    const t = new THREE.Mesh(BOX, mat(0xffffff));
+    t.scale.set(0.2, 0.04, 0.2); t.position.y = 0.32; g.add(t);
+    return g;
+  }
+  function handAnchor() {
+    const pm = M.playerMesh && M.playerMesh();
+    const arm = pm && pm.userData && pm.userData.parts && pm.userData.parts.arms && pm.userData.parts.arms[1];
+    return arm || null;
+  }
+  function refreshHandItem() {
+    if (st.heldIngMesh && st.heldIngMesh.parent) st.heldIngMesh.parent.remove(st.heldIngMesh);
+    st.heldIngMesh = null;
+    if (st.heldDish || !st.heldIngs.length) return;
+    const arm = handAnchor();
+    if (!arm) return;
+    const grp = new THREE.Group();
+    st.heldIngs.forEach((id, i) => {
+      const ing = ING_MAP.get(id);
+      if (!ing) return;
+      const m = buildIngredientMesh(ing);
+      m.position.set((i - (st.heldIngs.length - 1) / 2) * 0.3, -0.5, 0.22);
+      grp.add(m);
+    });
+    grp.scale.setScalar(0.8);
+    arm.add(grp);
+    st.heldIngMesh = grp;
+  }
+  const steam = [];
+  function puffSteam(house) {
+    if (!house) return;
+    const parent = house.tableTop && house.tableTop.parent;
+    if (!parent) return;
+    const sp = house.stoveWorld;
+    for (let i = 0; i < 7; i++) {
+      const m = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ color: 0xf4f7fa, transparent: true, opacity: 0.8, depthWrite: false }));
+      const sz = 0.22 + Math.random() * 0.18;
+      m.scale.setScalar(sz);
+      m.position.set(sp.x + (Math.random() - 0.5) * 0.9, 1.2 + Math.random() * 0.3, sp.z + (Math.random() - 0.5) * 0.5);
+      m.userData.noMerge = true;
+      parent.add(m);
+      steam.push({ m, t: -i * 0.12, life: 1.6, vx: (Math.random() - 0.5) * 0.3, vz: (Math.random() - 0.5) * 0.3 });
+    }
+  }
+  function updateSteam(dt) {
+    for (let i = steam.length - 1; i >= 0; i--) {
+      const p = steam[i];
+      p.t += dt;
+      if (p.t < 0) { p.m.visible = false; continue; }
+      p.m.visible = true;
+      if (p.t >= p.life) { if (p.m.parent) p.m.parent.remove(p.m); steam.splice(i, 1); continue; }
+      p.m.position.y += dt * 0.9;
+      p.m.position.x += p.vx * dt; p.m.position.z += p.vz * dt;
+      const k = 1 + p.t * 0.8;
+      p.m.scale.setScalar((0.25) * k);
+      p.m.material.opacity = 0.8 * (1 - p.t / p.life);
+    }
+  }
+  // Which dish do the held ingredients make?
+  const SINGLE_DISH = {
+    meat: 'steak', potato: 'baked_potato', fish: 'cooked_fish', apple: 'apple_pie', egg: 'fried_egg',
+    bread: 'toast', chicken: 'chicken', corn: 'popcorn', milk: 'hot_chocolate', cheese: 'toast',
+    tomato: 'soup', mushroom: 'mushroom_stew', berries: 'smoothie', cocoa: 'hot_chocolate', ice: 'ice_cream',
+    lemon: 'lemonade', rice: 'sushi', pasta: 'spaghetti', flour: 'pancakes', sugar: 'cookies',
+    butter: 'toast', lettuce: 'salad'
+  };
+  function dishForHeld() {
+    const held = st.heldIngs;
+    if (!held.length) return null;
+    const exact = DISHES.find(d => hasExactIngredients(d));
+    if (exact) return { dish: exact, ok: true };
+    const key = [...held].sort().join('+');
+    if (key === 'milk+sugar') return { dish: DISH_MAP.get('cake'), ok: true };
+    if (held.length === 1) {
+      const d = DISH_MAP.get(SINGLE_DISH[held[0]]);
+      if (d) return { dish: d, ok: true };
+    }
+    // several ingredients that are part of one recipe -> that recipe
+    const set = new Set(held);
+    const cand = DISHES.filter(d => [...set].every(i => d.ing.includes(i))).sort((a, b) => a.ing.length - b.ing.length);
+    if (cand.length) return { dish: cand[0], ok: true };
+    return { dish: DISHES[0], ok: false };
+  }
+  function cookHeld() {
+    if (!st.nearStove || st.cooking) return;
+    const r = dishForHeld();
+    if (!r) {
+      if (M.toast) M.toast('🧊 Take something from the fridge first!');
+      openStoveModal();
+      return;
+    }
+    closeModal();
+    st.cooking = { dish: r.dish, house: st.nearStove, ok: r.ok, t: 0, dur: 1.8 };
+    cookBarEl.classList.remove('hidden');
+    const txt = document.getElementById('vCookText');
+    if (txt) txt.textContent = '🍳 Cooking ' + r.dish.ico + ' ' + r.dish.name + '...';
+    puffSteam(st.nearStove);
+    try { M.AudioSys && M.AudioSys.sfx('fire'); } catch (e) {}
+  }
+  function eatHeldDish() {
+    const hd = st.heldDish;
+    if (!hd) return;
+    if (hd.mesh && hd.mesh.parent) hd.mesh.parent.remove(hd.mesh);
+    st.heldDish = null;
+    const nm = hd.isMess ? '🫠 Mystery Mess' : hd.dish.ico + ' ' + hd.dish.name;
+    if (M.toast) M.toast(hd.isMess ? '🫠 You ate the Mystery Mess... weird taste!' : '😋 Yum! You ate ' + nm + '!');
+    setLocalHeadSprite(hd.isMess ? '🫠' : '😋', hd.isMess ? 'Weird...' : 'Yum!', 4.0, '#5eff7a');
+    try { M.AudioSys && M.AudioSys.sfx('crumble'); } catch (e) {}
+    setTimeout(() => { try { M.AudioSys && M.AudioSys.sfx('crumble'); } catch (e) {} }, 180);
+    updateBasketHud();
+  }
+  function placeHeldDishOnTable() {
+    const hd = st.heldDish;
+    if (!hd) return;
+    const px = PLX(), pz = PLZ();
+    let house = findHouseContaining(px, pz, 0.2);
+    if (!house) {
+      let bd = 1e9;
+      for (const h of st.houses) { const d = Math.hypot(px - h.tableWorld.x, pz - h.tableWorld.z); if (d < bd) { bd = d; house = h; } }
+    }
+    if (!house) return;
+    placeDishOnHouseTable(house, hd.dish, hd.isMess);
+    if (hd.mesh && hd.mesh.parent) hd.mesh.parent.remove(hd.mesh);
+    st.heldDish = null;
+    if (M.toast) M.toast('🍽️ Put ' + (hd.isMess ? 'the Mystery Mess' : hd.dish.ico + ' ' + hd.dish.name) + ' on the table!');
+    try { M.AudioSys && M.AudioSys.sfx('click'); } catch (e) {}
+    updateBasketHud();
+  }
+  function openFridge() {
+    const h = st.nearFridge;
+    if (h && h.fridgeDoor) { h.fridgeDoor.want = 1; st.openFridgeHouse = h; }
+    try { M.AudioSys && M.AudioSys.sfx('bounce'); } catch (e) {}
+    openFridgeModal();
+  }
+  function updateFridgeDoors(dt) {
+    for (const h of st.houses) {
+      const fd = h.fridgeDoor;
+      if (!fd) continue;
+      if (fd.want && (st.nearFridge !== h || st.modalOpen !== 'fridge' && fd.away !== undefined && false)) { /* keep */ }
+      if (fd.want && st.nearFridge !== h) fd.want = 0;
+      if (fd.want) fd.openedOnce = true; else if (st.modalOpen !== 'fridge') fd.openedOnce = false;
+      fd.open += ((fd.want ? 1 : 0) - fd.open) * Math.min(1, dt * 6);
+      fd.pivot.rotation.y = def_yaw(h) - fd.open * 1.9;
+    }
+  }
+  function def_yaw(h) { return h.def.yaw; }
 
   // ---- COORDINATE HELPER FOR ROTATED HOUSES (yaw is 0, +PI/2, or -PI/2) ----
   function localToWorld(def, lx, lz) {
@@ -1979,6 +2187,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     }
 
     // ---- BUILD EACH FLOOR ----
+    let fridgeDoor = null;
     const stairW = def.isGhastHouse ? 3.8 : 1.9;
     const stairX = hw - wt - stairW / 2 - 0.1;
 
@@ -2035,8 +2244,8 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
         // KITCHEN (back-left)
         const fridgeLx = -hw + wt + 1.1;
         const fridgeLz = -hd + wt + 0.9;
-        addHouseBox(g, def, fridgeLx, 0, fridgeLz, 1.35, 2.45, 1.1, fridgeM);
-        addHouseBox(g, def, fridgeLx + 0.45, 1.35, fridgeLz + 0.58, 0.1, 0.65, 0.08, mat(0x708090)); // handle
+        // v53: fridge with a real swinging door (opens when you press OPEN FRIDGE)
+        fridgeDoor = buildFridge(g, def, fridgeLx, fridgeLz, fridgeM);
         const fridgeSign = new THREE.Mesh(BOX, new THREE.MeshBasicMaterial({ map: makeSignTex('FRIDGE', 'Bottomless!', '#1b4965', '#9be7ff') }));
         const fp = localToWorld(def, fridgeLx, fridgeLz + 0.6);
         fridgeSign.scale.set(1.2, 0.34, 0.06);
@@ -2198,8 +2407,10 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
       monitor,
       doorWorld: new THREE.Vector3(dp.x, 0, dp.z),
       fridgeWorld: new THREE.Vector3(fridgeW.x, 0, fridgeW.z),
+      fridgeDoor,
       stoveWorld: new THREE.Vector3(stoveW.x, 0, stoveW.z),
       tableTop,
+      tableWorld: new THREE.Vector3(tableW.x, 0, tableW.z),
       leftLeaf, rightLeaf, leafW,
       doorOpen: 0,
       bounds: {
@@ -2376,7 +2587,7 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
       addHouseBox(g, def, decLx - 0.7, yBase + 0.9, decLz, 0.25, 0.5, 0.25, mat(0xf2c94c, { emissive: 0xffd966, emissiveIntensity: 0.4 }));
     }
 
-    // ---- Decorative bedroom door on the front wall (inside) with NAME PLATE ----
+    // ---- Bedroom NAME PLATE on the front wall (inside); the fake door that used to be here is gone (v53) ----
     const doorLx = 0; // between the two front windows
     const doorW = big ? 3.2 : 1.7;
     const doorH = big ? 4.2 : 2.7;
@@ -2384,9 +2595,8 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     if (def.id === 'wither') {
       buildWitherBalcony(g, def, yBase);
     } else {
-    addHouseBox(g, def, doorLx, yBase, frontIn - 0.07, doorW + 0.3, doorH + 0.2, 0.12, mat(th.frame));
-    addHouseBox(g, def, doorLx, yBase, frontIn - 0.14, doorW, doorH, 0.1, darkWoodM);
-    addHouseBox(g, def, doorLx + doorW * 0.32, yBase + doorH * 0.48, frontIn - 0.22, 0.14, 0.14, 0.08, mat(0xf2c94c));
+    // v53: the fake brown bedroom door (nothing behind it) is removed; only the name plate stays.
+    st.removedFakeDoors = (st.removedFakeDoors || 0) + 1;
     }
     const plateW = big ? 4.6 : 3.2;
     const plate = addLocalPlane(g, def, doorLx, yBase + doorH + 0.55, frontIn - 0.16, plateW, plateW * 96 / 512,
@@ -2893,10 +3103,19 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
       g.add(patch);
     }
 
-    // Decorative trees around village perimeter
+    // Decorative trees around village perimeter (kept clear of every house wall, incl. Ghast's XL house)
+    function placeSafeTree(tx, tz, variant) {
+      for (const def of HOUSE_DEFS) {
+        const pad = 3.2;
+        if (Math.abs(tx - def.cx) < def.w / 2 + pad && Math.abs(tz - def.cz) < def.d / 2 + pad) {
+          tx = tx >= def.cx ? (def.cx + def.w / 2 + pad + 0.6) : (def.cx - def.w / 2 - pad - 0.6);
+        }
+      }
+      buildTree(g, tx, tz, variant);
+    }
     for (let z = 6; z >= -98; z -= 18) {
-      buildTree(g, -26, z, Math.round(-z / 18));
-      buildTree(g,  30, z, Math.round(-z / 18) + 1);
+      placeSafeTree(-26, z, Math.round(-z / 18));
+      placeSafeTree( 30, z, Math.round(-z / 18) + 1);
     }
     buildTree(g, -13, -104, 2);
     buildTree(g,  13, -104, 0);
@@ -2957,6 +3176,10 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
         const t = p.sx; p.sx = p.sz; p.sz = t;
       } else { p.x += st.ox; p.z += st.oz; }
     }
+
+    // New Year decorations + rink + snow field (js/nyvillage.js)
+    if (!ny) ny = createNyVillage(M, Coop, ctx, dayNight, api);
+    ny.build(g);
 
     // Spawn player at start of the village road looking down the line of houses
     if (!attached) {
@@ -3075,8 +3298,11 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     if (!inVillageWorld() || !st.built) return;
     updateRest(dt);
     updateBathDoors(dt);
+    updateFridgeDoors(dt);
+    updateSteam(dt);
 
     resolveCollisions();
+    if (ny) ny.update(dt);
 
     // Update automatic doors & nearest fridge/stove
     let bestF = null, bestFD = 999;
@@ -3169,6 +3395,9 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     // Cooking progress bar
     if (st.cooking) {
       st.cooking.t += dt;
+      st.cooking.puffT = (st.cooking.puffT || 0) + dt;
+      if (st.cooking.puffT > 0.45) { st.cooking.puffT = 0; puffSteam(st.cooking.house); }
+
       const pct = Math.min(100, (st.cooking.t / st.cooking.dur) * 100);
       const fill = document.getElementById('vCookFill');
       if (fill) fill.style.width = pct + '%';
@@ -3195,8 +3424,17 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
   function renderHudActions(actionsEl) {
     if (!inVillageWorld() || !st.built) return false;
     const btns = [];
-    if (st.nearFridge) btns.push('<button class="ar-btn food" id="btnVFridge">🧊 FRIDGE</button>');
-    if (st.nearStove)  btns.push('<button class="ar-btn bow" id="btnVStove">🍳 COOK (25)</button>');
+    if (st.nearFridge) btns.push('<button class="ar-btn food" id="btnVFridge">🧊 OPEN FRIDGE</button>');
+    if (st.nearStove)  btns.push('<button class="ar-btn bow" id="btnVStove">🍳 COOK</button>');
+    if (st.heldDish) {
+      btns.push('<button class="ar-btn food" id="btnVEat">😋 EAT</button>');
+      const px = PLX(), pz = PLZ();
+      let nearTable = false;
+      for (const h of st.houses) {
+        if (h.tableWorld && Math.hypot(px - h.tableWorld.x, pz - h.tableWorld.z) < (h.def.isGhastHouse ? 5.0 : 3.6) && G.y < 2.2) nearTable = true;
+      }
+      if (nearTable) btns.push('<button class="ar-btn bow" id="btnVPlace">🍽️ PLACE ON TABLE</button>');
+    }
     if (st.nearBell)   btns.push('<button class="ar-btn food" id="btnVBell">🔔 RING</button>');
     if (st.nearPeek)   btns.push('<button class="ar-btn bow" id="btnVPeek">👁️ PEEK</button>');
     if (rest.seat) btns.push('<button class="ar-btn food" id="btnVStand">🧍 STAND UP</button>');
@@ -3205,9 +3443,13 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     actionsEl.classList.remove('hidden');
     actionsEl.innerHTML = btns.join('');
     const fb = document.getElementById('btnVFridge');
-    if (fb) fb.onclick = (e) => { e.stopPropagation(); openFridgeModal(); };
+    if (fb) fb.onclick = (e) => { e.stopPropagation(); openFridge(); };
     const sb = document.getElementById('btnVStove');
-    if (sb) sb.onclick = (e) => { e.stopPropagation(); openStoveModal(); };
+    if (sb) sb.onclick = (e) => { e.stopPropagation(); cookHeld(); };
+    const eb = document.getElementById('btnVEat');
+    if (eb) eb.onclick = (e) => { e.stopPropagation(); eatHeldDish(); };
+    const tb = document.getElementById('btnVPlace');
+    if (tb) tb.onclick = (e) => { e.stopPropagation(); placeHeldDishOnTable(); };
     const bb = document.getElementById('btnVBell');
     if (bb) bb.onclick = (e) => { e.stopPropagation(); if (st.nearBell) ringDoorbell(st.nearBell.def.id, false); };
     const pb = document.getElementById('btnVPeek');
@@ -3219,7 +3461,9 @@ export function createVillageSystem(M, Coop, ctx, dayNight) {
     return true;
   }
 
+  let ny = null;
   function cleanup() {
+    if (ny) ny.cleanup();
     closeModal();
     basketEl.classList.add('hidden');
     cookBarEl.classList.add('hidden');

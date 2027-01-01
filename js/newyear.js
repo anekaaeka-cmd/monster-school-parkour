@@ -58,8 +58,8 @@ function make2026SignTex() {
   }
   // Big bold red '2026' with crisp white outline
   c.font = '900 132px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.lineWidth = 18; c.strokeStyle = '#ffffff'; c.strokeText('2026', 256, 136);
-  c.fillStyle = '#d91e24'; c.fillText('2026', 256, 136);
+  c.lineWidth = 18; c.strokeStyle = '#ffffff'; c.strokeText('2027', 256, 136);
+  c.fillStyle = '#d91e24'; c.fillText('2027', 256, 136);
   // Santa hat perched on top of the '6'!
   c.fillStyle = '#d91e24';
   c.beginPath(); c.moveTo(300, 74); c.quadraticCurveTo(355, 8, 412, 58); c.lineTo(394, 78); c.closePath(); c.fill();
@@ -80,7 +80,7 @@ function makeChalkboardTex() {
   c.fillStyle = '#f8f9f0'; c.font = 'bold 40px sans-serif'; c.textAlign = 'center';
   c.fillText('MERRY CHRISTMAS', 256, 78);
   c.font = 'bold 48px sans-serif';
-  c.fillText('*2026*', 256, 136);
+  c.fillText('*2027*', 256, 136);
   c.font = '28px sans-serif';
   c.fillText('potluck party!', 256, 186);
   // Chalk Christmas tree on the left
@@ -263,7 +263,7 @@ export function createNewYearSystem(M, Coop, ctx) {
     st.id = 'msp-ny-style';
     st.textContent =
       '#nyHudPill{position:fixed;top:54px;right:12px;z-index:26;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:14px;background:rgba(16,32,58,.86);border:2px solid rgba(155,232,255,.55);color:#fff;font-weight:800;font-size:13px;box-shadow:0 4px 12px rgba(0,0,0,.35);}' +
-      '#nyHudPill.hidden{display:none;}@media(max-height:460px){#nyHudPill{top:48px;right:10px;padding:3px 8px;font-size:11px;}}' +
+      '#nyHudPill.hidden{display:none;}@media(max-height:460px){#nyHudPill{top:48px;left:12px;right:auto;padding:3px 8px;font-size:11px;}}' +
       '#nyHudPill button{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:8px;padding:3px 8px;font-weight:800;font-size:12px;cursor:pointer;}' +
       '#nySuggest{position:fixed;top:98px;left:50%;transform:translateX(-50%);z-index:27;display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:14px;background:linear-gradient(135deg,#b81d24,#d93636);border:2px solid #fff;color:#fff;font-weight:800;font-size:13px;box-shadow:0 6px 18px rgba(0,0,0,.4);}' +
       '#nySuggest.hidden{display:none;}' +
@@ -273,7 +273,27 @@ export function createNewYearSystem(M, Coop, ctx) {
       '#nySnowOverlay.show{opacity:1;}' +
       '.ar-btn.snow{background:linear-gradient(135deg,#4fc3f7,#1976d2);color:#fff;border-color:#d8f6ff;}' +
       '.ar-btn.gift{background:linear-gradient(135deg,#e53935,#ffb300);color:#fff;border-color:#fff3b0;}' +
-      '.ar-btn.santa{background:linear-gradient(135deg,#d32f2f,#b71c1c);color:#fff;border-color:#ffffff;}';
+      '.ar-btn.santa{background:linear-gradient(135deg,#d32f2f,#b71c1c);color:#fff;border-color:#ffffff;}' +
+      '.ar-btn.boss{background:linear-gradient(135deg,#0288d1,#26c6da);color:#fff;border-color:#e0f7fa;}' +
+      '#nyBossHud{position:fixed;top:46px;left:50%;transform:translateX(-50%);z-index:29;display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;width:min(310px,74vw);}' +
+      '#nyBossHud.hidden{display:none!important;}' +
+      '.nyb-wrap{width:100%;background:rgba(10,24,42,.86);border:2px solid #7ce6ff;border-radius:10px;padding:4px 9px;box-shadow:0 5px 16px rgba(0,0,0,.42);}' +
+      '.nyb-wrap.player{border-color:#ff5b6e;width:76%;}' +
+      '.nyb-head{display:flex;justify-content:space-between;font-size:10px;font-weight:900;color:#fff;letter-spacing:.3px;margin-bottom:3px;}' +
+      '.nyb-track{width:100%;height:8px;border-radius:6px;background:rgba(255,255,255,.15);overflow:hidden;}' +
+      '.nyb-fill{height:100%;width:100%;border-radius:6px;transition:width .16s ease;background:linear-gradient(90deg,#29b6f6,#80deea,#e0f7fa);}' +
+      '.nyb-fill.player{background:linear-gradient(90deg,#ff3b5c,#ff7a8f);}' +
+      '#nyBossSub{padding:2px 10px;border-radius:999px;font-size:10px;font-weight:900;color:#e0f7fa;background:rgba(8,36,64,.88);border:1.5px solid #7ce6ff;}' +
+      '#nyBossSub.hacked{color:#041f0b;background:linear-gradient(90deg,#39ff5a,#9affaa);border-color:#d8ffe0;}' +
+      '#nyBossBanner{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);z-index:34;background:rgba(10,26,46,.93);color:#9be8ff;border:2px solid #7ce6ff;padding:8px 16px;border-radius:12px;font-weight:900;font-size:14px;text-align:center;box-shadow:0 10px 28px rgba(0,0,0,.5);pointer-events:none;max-width:86vw;}' +
+      '#nyBossBanner.hidden{display:none!important;}' +
+      '#btnNyAttack{position:fixed;right:calc(env(safe-area-inset-right) + 124px);bottom:calc(env(safe-area-inset-bottom) + 132px);z-index:32;min-width:104px;height:54px;padding:0 16px;border-radius:16px;border:3px solid #b3f0ff;font-size:15px;font-weight:900;color:#fff;cursor:pointer;background:linear-gradient(135deg,#0277bd,#00bcd4);box-shadow:0 0 18px rgba(0,188,212,.72),0 5px 16px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;gap:6px;user-select:none;touch-action:manipulation;}' +
+      '#btnNyAttack:active{transform:scale(.93);}' +
+      '#btnNyAttack.hidden{display:none!important;}' +
+      '.ny-dmg-pop{position:fixed;z-index:33;pointer-events:none;font-weight:900;font-size:17px;color:#9be8ff;text-shadow:0 2px 6px rgba(0,0,0,.9);white-space:nowrap;animation:nyPop .85s ease-out forwards;}' +
+      '.ny-dmg-pop.crit{font-size:21px;color:#ff9e3d;text-shadow:0 0 12px rgba(255,110,0,.95),0 2px 6px #000;}' +
+      '@keyframes nyPop{0%{opacity:1;transform:translate(-50%,-50%) scale(.9);}100%{opacity:0;transform:translate(-50%,-150%) scale(1.25);}}' +
+      '@media(max-height:460px){#nyBossHud{top:38px;width:min(280px,56vw);}#btnNyAttack{right:calc(env(safe-area-inset-right) + 14px);bottom:calc(env(safe-area-inset-bottom) + 148px);height:48px;min-width:96px;font-size:14px;}#nyBossBanner{bottom:64px;font-size:12px;padding:6px 12px;}}';
     document.head.appendChild(st);
   }
 
@@ -283,6 +303,40 @@ export function createNewYearSystem(M, Coop, ctx) {
   if (!suggestEl) { suggestEl = document.createElement('div'); suggestEl.id = 'nySuggest'; suggestEl.className = 'hidden'; document.body.appendChild(suggestEl); }
   let snowOverlayEl = document.getElementById('nySnowOverlay');
   if (!snowOverlayEl) { snowOverlayEl = document.createElement('div'); snowOverlayEl.id = 'nySnowOverlay'; document.body.appendChild(snowOverlayEl); }
+  let bossHudEl = document.getElementById('nyBossHud');
+  if (!bossHudEl) {
+    bossHudEl = document.createElement('div');
+    bossHudEl.id = 'nyBossHud';
+    bossHudEl.className = 'hidden';
+    bossHudEl.innerHTML =
+      '<div class="nyb-wrap"><div class="nyb-head"><span>🧊 ICE GOLEM</span><span id="nyBossHpTxt">260 / 260</span></div><div class="nyb-track"><div class="nyb-fill" id="nyBossHpFill"></div></div></div>' +
+      '<div class="nyb-wrap player" id="nyPlayerBarWrap"><div class="nyb-head"><span id="nyPlayerLbl">❤️ YOUR HP</span><span id="nyPlayerHpTxt">2 / 2</span></div><div class="nyb-track"><div class="nyb-fill player" id="nyPlayerHpFill"></div></div></div>' +
+      '<div id="nyBossSub">🔥 Weak to Fire! • Snowballs, ⚔️ ATTACK & powers!</div>';
+    document.body.appendChild(bossHudEl);
+  }
+  const nyBossHpTxt = bossHudEl.querySelector('#nyBossHpTxt');
+  const nyBossHpFill = bossHudEl.querySelector('#nyBossHpFill');
+  const nyPlayerLbl = bossHudEl.querySelector('#nyPlayerLbl');
+  const nyPlayerHpTxt = bossHudEl.querySelector('#nyPlayerHpTxt');
+  const nyPlayerHpFill = bossHudEl.querySelector('#nyPlayerHpFill');
+  const nyBossSub = bossHudEl.querySelector('#nyBossSub');
+
+  let bossBannerEl = document.getElementById('nyBossBanner');
+  if (!bossBannerEl) {
+    bossBannerEl = document.createElement('div');
+    bossBannerEl.id = 'nyBossBanner';
+    bossBannerEl.className = 'hidden';
+    document.body.appendChild(bossBannerEl);
+  }
+  let btnNyAttack = document.getElementById('btnNyAttack');
+  if (!btnNyAttack) {
+    btnNyAttack = document.createElement('button');
+    btnNyAttack.id = 'btnNyAttack';
+    btnNyAttack.type = 'button';
+    btnNyAttack.className = 'hidden';
+    btnNyAttack.textContent = '⚔️ ATTACK';
+    document.body.appendChild(btnNyAttack);
+  }
 
   function addBox(parent, x, y, z, w, h, d, material, solid = false) {
     const m = new THREE.Mesh(BOX, material);
@@ -446,7 +500,8 @@ export function createNewYearSystem(M, Coop, ctx) {
       const pom = new THREE.Mesh(BOX, white); pom.scale.set(0.18, 0.18, 0.18); pom.position.set(0.14, 2.98, 0); sm.add(pom);
     }
     g.add(sm);
-    state.snowmen.push({ mesh: sm, x: sx, y: 0, z: sz, radius: 0.9, wobble: 0, baseYaw: yaw });
+    const smObj = { id: opts.id || (++BOSS.nextSnowmanId), mesh: sm, x: sx, y: 0, z: sz, homeX: sx, homeZ: sz, radius: 1.0, wobble: 0, baseYaw: yaw, hp: 3, maxHp: 3, alive: true, shootCd: 1.6 + Math.random() * 2.4, isWave: !!opts.isWave };
+    state.snowmen.push(smObj);
     return sm;
   }
 
@@ -494,10 +549,39 @@ export function createNewYearSystem(M, Coop, ctx) {
     const spikeL = new THREE.Mesh(BOX, stone); spikeL.scale.set(1.1, 3.8, 0.9); spikeL.position.set(-3.1, 1.9, 0.2); spikeL.rotation.z = 0.08; root.add(spikeL);
     const spikeR = new THREE.Mesh(BOX, stone); spikeR.scale.set(1.0, 3.2, 0.9); spikeR.position.set( 3.1, 1.6, 0.2); spikeR.rotation.z = -0.1; root.add(spikeR);
 
-    // Solid collider for golem base
-    W.platforms.push({ x: gx, y: 5.5, z: gz, w: 3.6, h: 5.5, d: 2.6, sx: 3.6, sy: 5.5, sz: 2.6, type: 'arena' });
+    // Solid collider for golem base (disabled while walking in boss fight)
+    const plat = { x: gx, y: 5.5, z: gz, w: 3.6, h: 5.5, d: 2.6, sx: 3.6, sy: 5.5, sz: 2.6, type: 'arena', taken: false };
+    W.platforms.push(plat);
     g.add(root);
-    state.iceGolem = { mesh: root, headGrp, lArm, rArm, x: gx, z: gz, radius: 2.4, hits: 0, wobble: 0, baseYaw: yaw };
+    // Melted water puddle + floating ice cubes (hidden until Ice Golem melts on victory!)
+    const puddle = new THREE.Group();
+    const pDisc = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.8, 4.1, 0.08, 22),
+      new THREE.MeshLambertMaterial({ color: 0x3bc8ff, emissive: 0x0b4b6b, transparent: true, opacity: 0.78 })
+    );
+    pDisc.position.y = 0.04;
+    puddle.add(pDisc);
+    const pRing = new THREE.Mesh(
+      new THREE.RingGeometry(3.6, 4.2, 22),
+      new THREE.MeshBasicMaterial({ color: 0xb8f3ff, transparent: true, opacity: 0.6, side: THREE.DoubleSide })
+    );
+    pRing.rotation.x = -Math.PI / 2;
+    pRing.position.y = 0.06;
+    puddle.add(pRing);
+    const cubeMat = new THREE.MeshLambertMaterial({ color: 0xd8f6ff, transparent: true, opacity: 0.85 });
+    for (let k = 0; k < 5; k++) {
+      const ang = (k / 5) * Math.PI * 2 + 0.4;
+      const cube = new THREE.Mesh(BOX, cubeMat);
+      cube.scale.set(0.55, 0.32, 0.55);
+      cube.position.set(Math.cos(ang) * (1.2 + (k % 2) * 1.1), 0.16, Math.sin(ang) * (1.2 + (k % 2) * 1.1));
+      cube.rotation.y = k * 0.9;
+      puddle.add(cube);
+    }
+    puddle.position.set(gx, 0.01, gz);
+    puddle.scale.set(0.1, 1, 0.1);
+    puddle.visible = false;
+    g.add(puddle);
+    state.iceGolem = { mesh: root, headGrp, lArm, rArm, x: gx, z: gz, homeX: gx, homeZ: gz, radius: 2.6, hits: 0, wobble: 0, baseYaw: yaw, plat, hitMaterials: [stone, stoneBlue, stoneDark], puddle };
   }
 
   // Canon b02/b03/b05: Long Potluck Banquet Table with red snowflake tablecloth, green center stripe, strawberry cake, plates, orange mugs & chairs!
@@ -553,12 +637,14 @@ export function createNewYearSystem(M, Coop, ctx) {
       }
     }
 
-    // Wooden chairs along both sides of the banquet table
+    // Wooden chairs along both sides of the banquet table (free seats for the players)
+    SC.chairs = [];
     for (let chz = cz - 3.2; chz <= cz + 3.2; chz += 2.1) {
       for (const side of [-1, 1]) {
         const chx = cx + side * 1.85;
         addBox(parent, chx, floorY, chz, 0.72, 0.48, 0.72, darkWood, true);
         addBox(parent, chx + side * 0.32, floorY + 0.48, chz, 0.1, 0.78, 0.72, wood);
+        SC.chairs.push({ x: chx, z: chz, side, top: floorY + 0.48 });
       }
     }
   }
@@ -749,6 +835,10 @@ export function createNewYearSystem(M, Coop, ctx) {
   function unmount() {
     if (SC.playing) { SC.playing = false; if (playerRoot) playerRoot.visible = SC.savedPlayerVisible; }
     showSceneUi(false);
+    standUp();
+    if (SIT.btn) SIT.btn.classList.add('hidden');
+    showBanner(false);
+    SC.sceneSit = false;
     SC.built = false; SC.students = []; SC.zombie = null; SC.foods = []; SC.debris = []; SC.bubble = null; SC.bubbleOwner = null;
     SC.tablePivot = null; SC.tablePlat = null; SC.coverPlat = null; SC.holePlat = null; SC.done = false;
     state.active = false; state.group = null; state.snowPoints = null; state.snowVel = null;
@@ -761,6 +851,11 @@ export function createNewYearSystem(M, Coop, ctx) {
     hudPillEl.classList.add('hidden');
     suggestEl.classList.add('hidden');
     snowOverlayEl.classList.remove('show');
+    bossHudEl.classList.add('hidden');
+    bossBannerEl.classList.add('hidden');
+    btnNyAttack.classList.add('hidden');
+    clearBossFx();
+    BOSS.phase = 'idle';
   }
 
   function updateHudPill() {
@@ -952,6 +1047,9 @@ export function createNewYearSystem(M, Coop, ctx) {
     if (nearGift) html += '<button class="ar-btn gift" id="btnNyGift">🎁 OPEN GIFT</button>';
     html += '<button class="ar-btn snow" id="btnNySnowball">❄️ SNOWBALL</button>';
     html += '<button class="ar-btn santa" id="btnNySanta">' + (wearingSanta ? '👕 CLASSIC' : '🎅 SANTA SKIN') + '</button>';
+    if (BOSS.phase === 'idle' || BOSS.phase === 'defeated') {
+      html += '<button class="ar-btn boss" id="btnNyFight">' + (BOSS.phase === 'defeated' ? '🧊 FIGHT AGAIN' : '🧊 FIGHT ICE GOLEM') + '</button>';
+    }
     html += '<button class="ar-btn scene" id="btnNyScene">' + (SC.done ? '🔁 REPLAY SCENE' : '🎬 SCENE') + '</button>';
     actionsEl.innerHTML = html;
     actionsEl.classList.remove('hidden');
@@ -959,6 +1057,7 @@ export function createNewYearSystem(M, Coop, ctx) {
     const sb = document.getElementById('btnNySnowball'); if (sb) sb.onclick = (e) => { e.stopPropagation(); throwSnowball(); };
     const stb = document.getElementById('btnNySanta'); if (stb) stb.onclick = (e) => { e.stopPropagation(); toggleNewYearSkin(); };
     const scb = document.getElementById('btnNyScene'); if (scb) scb.onclick = (e) => { e.stopPropagation(); startScene(); };
+    const fb = document.getElementById('btnNyFight'); if (fb) fb.onclick = (e) => { e.stopPropagation(); if (BOSS.phase === 'defeated') resetGolemFight(true); startGolemFight(true); };
     return true;
   }
 
@@ -966,10 +1065,12 @@ export function createNewYearSystem(M, Coop, ctx) {
     if (!state.active) return;
     window.__nyDbg = { built: SC.built, playing: SC.playing, t: SC.t, active: state.active };
     if (SC.built) {
+      updateSit(dt);
       if (SC.playing) updateScene(Math.min(dt, 0.1));
       else {
-        // Auto-start once per visit when the player comes to the potluck table
-        if (!SC.autoStarted && !SC.done && G.state === 'playing' && G.x < -3.5 && G.x > -15.2 && G.z < -1.8 && G.z > -20 && Math.hypot(G.x - TABLE.x, G.z - TABLE.z) < 4.2) startScene();
+        // No auto-start any more: players walk around and sit on the free chairs first;
+        // the scene starts with the SCENE / REPLAY SCENE button.
+        if (false && !SC.autoStarted && !SC.done && G.state === 'playing' && G.x < -3.5 && G.x > -15.2 && G.z < -1.8 && G.z > -20 && Math.hypot(G.x - TABLE.x, G.z - TABLE.z) < 4.2) startScene();
         coverPlayerAndSnowballs();
       }
       updateDebrisAndFood(dt);
@@ -1021,7 +1122,7 @@ export function createNewYearSystem(M, Coop, ctx) {
         sm.mesh.rotation.y = sm.baseYaw + Math.sin(sm.wobble * 16) * 0.35 * sm.wobble;
       } else { sm.mesh.rotation.z = 0; sm.mesh.rotation.y = sm.baseYaw; }
     }
-    if (state.iceGolem) {
+    if (state.iceGolem && BOSS.phase === 'idle') {
       const ig = state.iceGolem;
       ig.lArm.rotation.x = Math.sin(t * 1.6) * 0.14;
       ig.rArm.rotation.x = -Math.sin(t * 1.6) * 0.14;
@@ -1030,6 +1131,7 @@ export function createNewYearSystem(M, Coop, ctx) {
         ig.mesh.rotation.z = Math.sin(ig.wobble * 22) * 0.12 * ig.wobble;
       } else { ig.mesh.rotation.z = 0; }
     }
+    updateGolemBoss(dt, t);
     if (state.snowSplatTimer > 0) { state.snowSplatTimer -= dt; if (state.snowSplatTimer <= 0) clearLocalSnowSplat(); }
     for (const [rid, entry] of state.remoteSplatMap.entries()) {
       entry.timer -= dt;
@@ -1041,28 +1143,33 @@ export function createNewYearSystem(M, Coop, ctx) {
       let hit = false; const pos = sb.mesh.position;
       if (pos.y <= 0.12) { if (M.spawnBurst) M.spawnBurst(pos.x, 0.2, pos.z, 0xf0f8ff, 8, 3.5); hit = true; }
       if (!hit && snowballHitsCover(pos)) { if (M.spawnBurst) M.spawnBurst(pos.x, pos.y, pos.z, 0xf0f8ff, 8, 3.5); hit = true; }
-      if (!hit && state.iceGolem) {
+      if (!hit && state.iceGolem && BOSS.phase !== 'melting' && BOSS.phase !== 'defeated') {
         const ig = state.iceGolem;
-        if (Math.hypot(pos.x - ig.x, pos.z - ig.z) < ig.radius && pos.y >= 0.2 && pos.y <= 6.2) {
+        if (Math.hypot(pos.x - ig.x, pos.z - ig.z) < ig.radius + 0.4 && pos.y >= 0.2 && pos.y <= 6.5) {
           ig.wobble = 1.0; ig.hits++;
           if (M.spawnBurst) M.spawnBurst(pos.x, pos.y, pos.z, 0x8be6ff, 20, 6.5);
           try { M.AudioSys && M.AudioSys.sfx('bounce'); } catch (e) {}
           if (sb.isLocal) {
-            if (ig.hits % 5 === 0) {
-              if (M.addLocalCoins) M.addLocalCoins(25);
-              registerHit('🧊 Ice Golem stunned! +25 🪙');
-            } else { registerHit('🧊 Ice Golem hit! +1 ❄️'); }
+            if (BOSS.phase === 'fighting') {
+              requestBossDamage(10, { tag: '❄️ -10', color: '#9be8ff' });
+            } else {
+              registerHit('🧊 Ice Golem hit! Press FIGHT ICE GOLEM!');
+            }
           }
           hit = true;
         }
       }
       if (!hit) {
         for (const sm of state.snowmen) {
-          if (Math.hypot(pos.x - sm.x, pos.z - sm.z) < sm.radius && pos.y >= 0.1 && pos.y <= 2.95) {
+          if (!sm.alive) continue;
+          if (Math.hypot(pos.x - sm.x, pos.z - sm.z) < sm.radius + 0.2 && pos.y >= 0.1 && pos.y <= 2.95) {
             sm.wobble = 1.0;
             if (M.spawnBurst) M.spawnBurst(pos.x, pos.y, pos.z, 0xffffff, 16, 5.5);
             try { M.AudioSys && M.AudioSys.sfx('bounce'); } catch (e) {}
-            if (sb.isLocal) registerHit('🎃 Snowman hit! +1 ❄️');
+            if (sb.isLocal) {
+              if (BOSS.phase === 'fighting') requestSnowmanDamage(sm, 1);
+              else registerHit('🎃 Snowman hit! +1 ❄️');
+            }
             hit = true; break;
           }
         }
@@ -1100,6 +1207,11 @@ export function createNewYearSystem(M, Coop, ctx) {
     Coop.onPacketType('nySnow', (m) => {
       if (!state.active) return;
       spawnSnowballMesh(new THREE.Vector3(m.sx || 0, m.sy || 1.5, m.sz || 0), new THREE.Vector3(m.vx || 0, m.vy || 3.4, m.vz || 0), m.id, false);
+    });
+    Coop.onPacketType('nyScene', (m) => {
+      if (!state.active || !SC.built || SC.playing) return;
+      if (Coop.sameArena) { const r = Coop.remotes && Coop.remotes.get(m.id); if (r && !Coop.sameArena(r)) return; }
+      startScene(true);
     });
     Coop.onPacketType('nySnowHit', (m) => {
       if (!state.active) return;
@@ -1259,41 +1371,196 @@ export function createNewYearSystem(M, Coop, ctx) {
     if (!on && SC.fade) SC.fade.style.opacity = '0';
   }
 
+  const SEAT_TOP = FLOOR + 0.48;   // top of the wooden chair seats
+  const SEAT_BACK = 0.2;           // sit a bit toward the chair back so bent knees stay off the table
+
+  // Proper sitting pose: thighs forward on the seat, knees bent so the shins hang down
+  // in front of the chair, body resting ON the seat (not sunk into it or floating above).
   function poseSit(s) {
     const p = s.mesh.userData.parts;
-    if (p && p.legs) for (const l of p.legs) l.rotation.x = -Math.PI / 2;
-    if (p && p.arms) for (const a of p.arms) a.rotation.x = -0.9;
-    s.mesh.position.y = FLOOR + (s.slime ? 0.2 : -0.22);
+    const legs = (p && p.legs) || [];
+    for (const l of legs) {
+      l.rotation.x = -Math.PI / 2;
+      if (l.userData.knee) l.userData.knee.rotation.x = Math.PI / 2;
+    }
+    // arms rest forward on the lap/table edge, less raised for tall characters so they don't poke into the table
+    if (p && p.arms) for (const a of p.arms) a.rotation.x = s.name === 'Enderman' ? -0.45 : -0.8;
+    // seat the character a little back on the chair
+    s.mesh.position.x = s.seatX + s.side * SEAT_BACK;
+    s.mesh.position.z = s.seatZ;
+    s.mesh.rotation.set(0, s.side < 0 ? Math.PI / 2 : -Math.PI / 2, 0);
+    if (legs.length) {
+      // underside of the forward-pointing thigh = hip height - half the leg thickness
+      const hip = legs[0].position.y;
+      const thick = legs[0].userData.legThick || 0.25;
+      s.mesh.position.y = SEAT_TOP - hip + thick / 2;
+    } else {
+      // Slime: no legs, put the bottom of its jelly body on the seat
+      s.mesh.position.y = SEAT_TOP;
+    }
     s.sitting = true;
   }
   function poseStand(s) {
     const p = s.mesh.userData.parts;
-    if (p && p.legs) for (const l of p.legs) l.rotation.x = 0;
+    if (p && p.legs) for (const l of p.legs) { l.rotation.x = 0; if (l.userData.knee) l.userData.knee.rotation.x = 0; }
     if (p && p.arms) for (const a of p.arms) a.rotation.x = 0;
     s.mesh.position.y = FLOOR;
     s.sitting = false;
   }
 
-  function buildSceneActors(g) {
-    // Students in Santa hats sitting at the long potluck table
-    const defs = [
-      ['Creeper', -1, TABLE.z - 3.2], ['Skeleton', -1, TABLE.z - 1.1], ['Slime', -1, TABLE.z + 1.0], ['Enderman', -1, TABLE.z + 3.1],
-      ['Zombie', 1, TABLE.z + 3.1], ['Wither Skeleton', 1, TABLE.z + 1.0], ['Zombie Pigman', 1, TABLE.z - 1.1], ['Herobrine', 1, TABLE.z - 3.2]
-    ];
-    SC.students = [];
-    for (const [name, side, z] of defs) {
-      let mesh = null;
-      try { mesh = M.makeCharacterWithSkin ? M.makeCharacterWithSkin(name, 'newyear') : M.makeCharacter(name); } catch (e) { mesh = null; }
-      if (!mesh) continue;
-      const s = { name, side, mesh, seatX: TABLE.x + side * 1.85, seatZ: z, slime: name === 'Slime', sitting: true };
-      mesh.position.set(s.seatX, FLOOR, z);
-      mesh.rotation.y = side < 0 ? Math.PI / 2 : -Math.PI / 2;
-      mesh.userData.nyTall = name === 'Enderman' ? 2.9 : 1.9;
-      g.add(mesh);
-      poseSit(s);
-      SC.students.push(s);
-      if (name === 'Zombie') SC.zombie = s;
+
+  /* ====================================================================== */
+  /* FREE CHAIRS: players can sit on the potluck chairs (SIT prompt / E key) */
+  /* ====================================================================== */
+  const SIT = { chair: null, since: 0, btn: null, banner: null, hooked: false, near: null };
+
+  function pickSceneChair() {
+    const chairs = SC.chairs || [];
+    if (!chairs.length) return { x: TABLE.x + 1.85, z: TABLE.z + 1.0, side: 1 };
+    // prefer the chair the player is sitting on, otherwise the closest free-looking one on the right side
+    if (SIT.chair) return SIT.chair;
+    let best = null, bd = 1e9;
+    for (const c of chairs) { const d = Math.hypot(G.x - c.x, G.z - c.z) + (c.side > 0 ? 0 : 0.5); if (d < bd) { bd = d; best = c; } }
+    return best;
+  }
+
+  function nearestChair() {
+    if (SC.flipP > 0.01) return null; // chairs are only for the upright potluck table
+    let best = null, bd = 1.5;
+    for (const c of (SC.chairs || [])) {
+      const d = Math.hypot(G.x - c.x, G.z - c.z);
+      if (d < bd) { bd = d; best = c; }
     }
+    return best;
+  }
+
+  function sitDown(ch) {
+    if (!ch) return;
+    SIT.chair = ch; SIT.since = performance.now();
+    G.x = ch.x + ch.side * 0.2; G.z = ch.z;
+    G.vx = 0; G.vz = 0;
+    G.facing = ch.side < 0 ? Math.PI / 2 : -Math.PI / 2;
+    if (G.keys) G.keys.clear();
+  }
+  function standUp() {
+    if (!SIT.chair) return;
+    const ch = SIT.chair;
+    SIT.chair = null;
+    // step back out of the chair
+    G.x = ch.x + ch.side * 0.9;
+  }
+
+  function ensureSitUi() {
+    if (SIT.btn) return;
+    const st = document.createElement('style');
+    st.id = 'msp-ny-sit-style';
+    st.textContent =
+      '#nySitBtn{position:fixed;right:18px;bottom:236px;z-index:27;padding:10px 22px;border-radius:16px;border:3px solid #fff;background:linear-gradient(135deg,#2e8b57,#3cb371);color:#fff;font-weight:900;font-size:18px;cursor:pointer;box-shadow:0 4px 0 rgba(0,0,0,.25);}' +
+      '#nySitBtn.hidden{display:none;}' +
+      '#nyBanner{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:63;padding:10px 22px;border-radius:16px;background:rgba(20,30,60,.88);border:3px solid #fff;color:#fff;font-weight:900;font-size:clamp(18px,3.2vw,30px);text-shadow:2px 2px 0 #000;pointer-events:none;white-space:nowrap;}';
+    document.head.appendChild(st);
+    SIT.btn = document.createElement('button');
+    SIT.btn.id = 'nySitBtn'; SIT.btn.className = 'hidden';
+    SIT.btn.textContent = '🪑 SIT';
+    const press = (e) => { e.stopPropagation(); e.preventDefault(); if (SIT.chair) standUp(); else if (SIT.near) sitDown(SIT.near); };
+    SIT.btn.addEventListener('click', press);
+    document.body.appendChild(SIT.btn);
+    SIT.banner = document.createElement('div');
+    SIT.banner.id = 'nyBanner'; SIT.banner.style.display = 'none';
+    document.body.appendChild(SIT.banner);
+    window.addEventListener('keydown', (e) => {
+      if (!state.active || !SC.built || SC.playing || G.state !== 'playing') return;
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+      if (e.code !== 'KeyE') return;
+      if (SIT.chair) standUp();
+      else if (SIT.near) sitDown(SIT.near);
+    });
+    hookSitRender();
+  }
+
+  function showBanner(on, text) {
+    ensureSitUi();
+    if (!SIT.banner) return;
+    if (text) SIT.banner.textContent = text;
+    SIT.banner.style.display = on ? '' : 'none';
+  }
+
+  // Sitting pose on the local player (and on friends who sit), applied only while rendering,
+  // like the village seats: thighs forward on the seat, knees bent, shins down in front of the chair.
+  function applyChairPose(mesh, seatTop, groundY) {
+    if (!mesh) return null;
+    const p = mesh.userData && mesh.userData.parts;
+    const saved = { py: mesh.position.y, legs: [], knees: [], arms: [] };
+    const legs = (p && p.legs) || [];
+    legs.forEach(l => { saved.legs.push(l.rotation.x); saved.knees.push(l.userData.knee ? l.userData.knee.rotation.x : 0); });
+    if (p && p.arms) p.arms.forEach(a => saved.arms.push(a.rotation.x));
+    for (const l of legs) { l.rotation.x = -Math.PI / 2; if (l.userData.knee) l.userData.knee.rotation.x = Math.PI / 2; }
+    const ender = mesh.userData && mesh.userData.name === 'Enderman';
+    if (p && p.arms) for (const a of p.arms) a.rotation.x = ender ? -0.45 : -0.8;
+    let want;
+    if (legs.length) {
+      const hip = legs[0].position.y;
+      const thick = legs[0].userData.legThick || 0.25;
+      want = seatTop - hip + thick / 2;
+    } else {
+      want = seatTop; // Slime / Ghast: body bottom on the seat
+    }
+    mesh.position.y = saved.py + (want - groundY);
+    mesh.updateMatrixWorld(true);
+    return () => {
+      mesh.position.y = saved.py;
+      legs.forEach((l, i) => { l.rotation.x = saved.legs[i]; if (l.userData.knee) l.userData.knee.rotation.x = saved.knees[i]; });
+      if (p && p.arms) p.arms.forEach((a, i) => { a.rotation.x = saved.arms[i]; });
+    };
+  }
+
+  function hookSitRender() {
+    if (SIT.hooked) return;
+    SIT.hooked = true;
+    const prev = scene.onBeforeRender;
+    scene.onBeforeRender = function (...args) {
+      if (prev) prev.apply(this, args);
+      if (!state.active || !SC.built) return;
+      const restores = [];
+      const pm = M.playerMesh && M.playerMesh();
+      const localSit = SC.playing ? (SC.sceneSit && SC.sceneChair) : SIT.chair;
+      if (localSit && pm) {
+        const r = applyChairPose(pm, localSit.top || (FLOOR + 0.48), G.y);
+        if (r) restores.push(r);
+      }
+      if (restores.length) {
+        const prevAfter = scene.onAfterRender;
+        scene.onAfterRender = function (...a2) {
+          restores.forEach(f => f());
+          scene.onAfterRender = prevAfter;
+          if (prevAfter) prevAfter.apply(this, a2);
+        };
+      }
+    };
+  }
+
+  function updateSit(dt) {
+    ensureSitUi();
+    if (SIT.chair) {
+      const ch = SIT.chair;
+      const moving = Math.hypot(G.vx || 0, G.vz || 0) > 0.6 || Math.abs(G.joyX || 0) > 0.25 || Math.abs(G.joyY || 0) > 0.25;
+      const keyMove = G.keys && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].some(c => G.keys.has(c));
+      if (SC.playing || SC.flipP > 0.01) { SIT.chair = null; }
+      else if ((moving || keyMove || !G.onGround) && performance.now() - SIT.since > 350) standUp();
+      else { G.x = ch.x + ch.side * 0.2; G.z = ch.z; G.vx = 0; G.vz = 0; G.facing = ch.side < 0 ? Math.PI / 2 : -Math.PI / 2; }
+    }
+    SIT.near = (SC.playing || SIT.chair) ? null : nearestChair();
+    const show = !SC.playing && G.state === 'playing' && (!!SIT.chair || !!SIT.near);
+    SIT.btn.classList.toggle('hidden', !show);
+    const label = SIT.chair ? '🧍 STAND UP' : '🪑 SIT';
+    if (SIT.btn.textContent !== label) SIT.btn.textContent = label;
+  }
+
+  function buildSceneActors(g) {
+    // No NPC students any more: the players themselves sit at the potluck table,
+    // watch the scene and defend the classroom.
+    SC.students = [];
+    SC.zombie = null;
   }
 
   function buildBreakableWall(g, brickMat) {
@@ -1366,13 +1633,8 @@ export function createNewYearSystem(M, Coop, ctx) {
     if (SC.holePlat) SC.holePlat.taken = false;
     SC.broke = false;
     if (SC.thrown) SC.thrown.visible = false;
-    // Students seated
-    for (const s of SC.students) {
-      s.mesh.position.set(s.seatX, FLOOR, s.seatZ);
-      s.mesh.rotation.set(0, s.side < 0 ? Math.PI / 2 : -Math.PI / 2, 0);
-      poseSit(s);
-    }
-    // Golem
+    // Golem + Boss Fight full reset
+    resetGolemFight(false);
     if (state.iceGolem) {
       const ig = state.iceGolem;
       ig.mesh.rotation.y = SC.golemYaw0;
@@ -1392,19 +1654,8 @@ export function createNewYearSystem(M, Coop, ctx) {
     // Table flipped on its side, length along X, tabletop facing the hole (+z)
     setFlip(1);
     dropFood();
-    for (const f of SC.foods) { f.mesh.position.y = FLOOR + 0.03; f.falling = false; }
     settleFood();
-    // Students hidden behind the flipped table (far side from the hole)
-    SC.students.forEach((s, i) => {
-      poseStand(s);
-      const x = TABLE.x - 3.6 + i * 1.05;
-      s.mesh.position.set(x, FLOOR - 0.35, FLIP_Z - 1.75 - (i % 2) * 0.3);
-      s.mesh.rotation.set(0, 0, 0);
-      const p = s.mesh.userData.parts;
-      if (p && p.legs) for (const l of p.legs) l.rotation.x = -0.9;
-      s.mesh.position.y = FLOOR - 0.3;
-    });
-    if (SC.zombie) { SC.zombie.mesh.position.set(TABLE.x + 0.4, FLOOR - 0.3, FLIP_Z - 1.8); }
+    // The players hide behind the flipped table (placed in endScene)
     setBubble(null);
     SC.done = true;
   }
@@ -1437,23 +1688,50 @@ export function createNewYearSystem(M, Coop, ctx) {
     }
   }
 
+  // Lowest point of a food item relative to its group origin (the food meshes sit ~0.9 above the origin).
+  function foodBottom(f) {
+    f.mesh.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(f.mesh);
+    return isFinite(bb.min.y) ? bb.min.y : f.mesh.position.y;
+  }
+  function landFood(f) {
+    f.mesh.rotation.x = 0; f.mesh.rotation.z = (Math.random() - 0.5) * 0.6;
+    f.mesh.updateMatrixWorld(true);
+    const bb = new THREE.Box3().setFromObject(f.mesh);
+    if (isFinite(bb.min.y)) f.mesh.position.y += FLOOR + 0.01 - bb.min.y;
+    // don't leave food inside the flipped table: push it out to the nearer long side
+    const tz0 = FLIP_Z - 0.75, tz1 = FLIP_Z + 0.75;
+    f.mesh.updateMatrixWorld(true);
+    const b2 = new THREE.Box3().setFromObject(f.mesh);
+    if (Math.abs(f.mesh.position.x - TABLE.x) < 4.9 && b2.max.z > tz0 && b2.min.z < tz1) {
+      const c = (b2.min.z + b2.max.z) / 2;
+      if (c < FLIP_Z) f.mesh.position.z -= (b2.max.z - tz0) + 0.05;
+      else f.mesh.position.z += (tz1 - b2.min.z) + 0.05;
+    }
+    f.falling = false; f.vy = 0; f.vx = 0; f.vz = 0;
+  }
   function dropFood() {
     if (SC.foodDropped || !state.group) return;
     SC.foodDropped = true;
-    for (const f of SC.foods) {
+    // The table is flipped: food scatters, flying off in different directions with spin.
+    SC.foods.forEach((f, i) => {
       state.group.attach(f.mesh);
       f.falling = true;
-      f.vy = 1.5;
-      f.vx = (Math.random() - 0.5) * 2.2;
-      f.vz = -1.2 - Math.random() * 1.8;
-      f.spin = (Math.random() - 0.5) * 6;
-    }
+      const ang = (i / SC.foods.length) * Math.PI * 2 + (Math.random() - 0.5) * 0.6;
+      const spd = 1.8 + Math.random() * 2.2;
+      f.vx = Math.cos(ang) * spd;
+      f.vz = Math.sin(ang) * spd;
+      f.vy = 2.6 + Math.random() * 1.8;
+      f.spin = (Math.random() - 0.5) * 8;
+      f.spinX = (Math.random() - 0.5) * 6;
+      f.bounces = 0;
+    });
   }
   function settleFood() {
+    // Scene skipped or ended while food was still in the air: put it down on the floor, scattered.
     for (const f of SC.foods) {
-      // keep fallen food on the far side of the flipped table
-      if (f.mesh.position.z > FLIP_Z - 1.2) f.mesh.position.z = FLIP_Z - 1.4 - Math.random() * 1.2;
-      f.mesh.rotation.x = 0; f.mesh.rotation.z = 0;
+      if (f.mesh.parent !== state.group) state.group.attach(f.mesh);
+      landFood(f);
     }
   }
 
@@ -1476,16 +1754,26 @@ export function createNewYearSystem(M, Coop, ctx) {
     try { M.AudioSys && M.AudioSys.sfx('bounce'); } catch (e) {}
   }
 
-  function startScene() {
+  function startScene(fromRemote = false) {
     if (!state.active || !SC.built) return;
     ensureSceneUi();
+    standUp();
     resetSceneWorld();
     SC.playing = true;
+    SC.bannerShown = false;
+    // co-op: friends in this arena watch the scene too (each client plays it for its own player)
+    if (fromRemote !== true && Coop && Coop.active && Coop.send) {
+      try { Coop.send({ t: 'nyScene', id: Coop.id, eid: Coop.newEid ? Coop.newEid() : 0 }); } catch (e) {}
+    }
+    // Put the local player on a free chair at the potluck table, facing the table
+    const ch = pickSceneChair();
+    SC.sceneChair = ch;
+    G.x = ch.x + ch.side * 0.2; G.z = ch.z; G.y = FLOOR + 0.02; G.vy = 0;
+    G.facing = ch.side < 0 ? Math.PI / 2 : -Math.PI / 2;
+    SC.sceneSit = true;
     SC.t = 0;
     SC.camShot = -1;
     SC.autoStarted = true;
-    SC.savedPlayerVisible = playerRoot ? playerRoot.visible : true;
-    if (playerRoot) playerRoot.visible = false;
     suggestEl.classList.add('hidden');
     showSceneUi(true);
     if (G.keys) G.keys.clear();
@@ -1496,12 +1784,14 @@ export function createNewYearSystem(M, Coop, ctx) {
     SC.playing = false;
     applyAftermath();
     showSceneUi(false);
-    if (playerRoot) playerRoot.visible = SC.savedPlayerVisible;
+    SC.sceneSit = false;
+    showBanner(false);
     // Put the player inside the classroom, behind the flipped table, ready for the snowball fight
-    G.x = TABLE.x; G.z = FLIP_Z - 3.6; G.y = FLOOR + 0.02; G.vy = 0; G.vx = 0; G.vz = 0; G.facing = 0;
+    G.x = TABLE.x + ((SC.sceneChair && SC.sceneChair.side) || 0) * 1.2; G.z = FLIP_Z - 3.6; G.y = FLOOR + 0.02; G.vy = 0; G.vx = 0; G.vz = 0; G.facing = 0;
     if (G.keys) G.keys.clear();
     SC.lastLabel = '';
-    M.toast && M.toast('❄️ The table is your cover! Throw snowballs!');
+    M.toast && M.toast('❄️ The table is your cover! Defeat the Ice Golem!');
+    startGolemFight(!Coop || !Coop.active || Coop.isHost);
   }
   function skipScene() { endScene(); }
 
@@ -1559,7 +1849,7 @@ export function createNewYearSystem(M, Coop, ctx) {
     camera.lookAt(SC.camLook);
     // The renderer updates the camera matrix BEFORE scene.onBeforeRender, so refresh it here.
     camera.updateMatrixWorld(true);
-    const caps = ['🎄 New Year potluck party!', '🧟 Zombie looks out the window...', '🧊 The Ice Golem and the snowman army!', '💥 The wall breaks!', '🛡️ Hide behind the table!'];
+    const caps = ['🎄 New Year potluck party!', '👀 Look out the window...', '🧊 The Ice Golem and the snowman army!', '💥 The wall breaks!', '🛡️ Flip the table and hide behind it!'];
     if (SC.ui && SC.ui.cap.textContent !== caps[shot]) SC.ui.cap.textContent = caps[shot];
   }
 
@@ -1583,34 +1873,27 @@ export function createNewYearSystem(M, Coop, ctx) {
     if (G.keys) G.keys.clear();
     G.vx = 0; G.vz = 0; G.joyX = 0; G.joyY = 0;
 
-    const eat = Math.sin(t * 7);
-    // 1) Eating
-    if (t < 5.0) {
-      for (const s of SC.students) {
-        const p = s.mesh.userData.parts;
-        if (p && p.arms) for (const a of p.arms) a.rotation.x = -0.9 + eat * 0.25;
-      }
+    // 1) The players sit at the potluck table (real players, no NPCs)
+    SC.sceneSit = t < 16.4;
+    if (SC.sceneChair && t < 16.4) {
+      G.x = SC.sceneChair.x + SC.sceneChair.side * 0.2; G.z = SC.sceneChair.z;
+      G.facing = SC.sceneChair.side < 0 ? Math.PI / 2 : -Math.PI / 2;
     }
-    // 2) Zombie walks to the window, looks out, warns everyone
-    const zb = SC.zombie;
-    if (zb) {
-      if (t >= 5.0 && t < 7.2) {
-        if (zb.sitting) poseStand(zb);
-        moveStudent(zb, HOLE.x, -3.3, dt, 2.6);
+    // 2) Someone spots the snowman army through the window: banner instead of the NPC Zombie line
+    if (t >= 7.2 && t < 11.6) {
+      if (!SC.bannerShown) {
+        SC.bannerShown = true;
+        showBanner(true, '👀 Look! The snowman army!');
+        try { M.AudioSys && M.AudioSys.sfx('bounce'); } catch (e) {}
       }
-      if (t >= 7.2 && t < 10.5) {
-        zb.mesh.rotation.y = 0; // looking out the window (+z)
-        const p = zb.mesh.userData.parts;
-        if (p && p.legs) for (const l of p.legs) l.rotation.x = 0;
-        if (t >= 8.6 && SC.bubbleOwner !== zb.mesh) setBubble(zb.mesh, 'Look! The snowman army!');
-      }
-      if (t >= 10.5 && t < 11.6) {
-        // turns around to warn everyone
-        zb.mesh.rotation.y = Math.PI;
-        if (SC.bubbleOwner === zb.mesh && SC.bubble && SC.bubble.userData.txt !== 'warn') { setBubble(zb.mesh, 'Guys! Hide!'); SC.bubble.userData.txt = 'warn'; }
-      }
+      if (t < 10.5) G.facing = 0; // look toward the window (+z)
+    } else if (SC.bannerShown && t >= 11.6) {
+      showBanner(false);
     }
-    if (t >= 11.6 && SC.bubbleOwner && t < 15.4) setBubble(null);
+    // scared: stand up from the chair
+    if (t >= 16.4 && SC.sceneChair && t < 18.5) {
+      G.x = SC.sceneChair.x + SC.sceneChair.side * 0.8;
+    }
 
     // 3) Golem picks up a big ice block and throws it
     const ig = state.iceGolem;
@@ -1643,34 +1926,17 @@ export function createNewYearSystem(M, Coop, ctx) {
     // 4) Wall breaks
     if (t >= 15.6) breakWall();
 
-    // 5) Students stand up, flip the table, hide behind it
+    // 5) The table flips, the food scatters onto the floor, the players run behind the table
     if (t >= 18.5) {
       const k = Math.min(1, (t - 19.2) / 2.2);
       if (t >= 19.2) setFlip(k);
       if (k > 0.25) dropFood();
-      SC.students.forEach((s, i) => {
-        if (s.sitting) poseStand(s);
-        const hx = TABLE.x - 3.6 + i * 1.05;
-        const hz = FLIP_Z - 1.75 - (i % 2) * 0.3;
-        if (t < 19.4) {
-          // stand up beside the chair
-          s.mesh.position.y = FLOOR;
-        } else if (t < 21.6) {
-          // push the table: stand on the near side
-          moveStudent(s, s.seatX + s.side * 0.2, s.seatZ, dt, 1.0);
-        } else {
-          const arrived = moveStudent(s, hx, hz, dt, 4.0);
-          if (arrived) {
-            s.mesh.rotation.y = 0;
-            const p = s.mesh.userData.parts;
-            if (p && p.legs) for (const l of p.legs) l.rotation.x = -0.9;
-            s.mesh.position.y = FLOOR - 0.3;
-          }
-        }
-      });
-    } else if (t >= 16.4 && t < 18.5) {
-      // scared: stand up
-      for (const s of SC.students) if (s.sitting) { poseStand(s); }
+      if (t >= 21.6) {
+        const tx = TABLE.x + ((SC.sceneChair && SC.sceneChair.side) || 0) * 1.2, tz = FLIP_Z - 3.2;
+        const dx = tx - G.x, dz = tz - G.z, d = Math.hypot(dx, dz);
+        if (d > 0.05) { const step = Math.min(d, 4.0 * dt); G.x += dx / d * step; G.z += dz / d * step; G.facing = Math.atan2(dx, dz); }
+        else G.facing = 0;
+      }
     }
 
     if (t >= SCENE_END) endScene();
@@ -1692,9 +1958,20 @@ export function createNewYearSystem(M, Coop, ctx) {
       f.vy -= 16 * dt;
       f.mesh.position.x += f.vx * dt; f.mesh.position.y += f.vy * dt; f.mesh.position.z += f.vz * dt;
       f.mesh.rotation.z += f.spin * dt;
-      if (f.mesh.position.y <= FLOOR + 0.03) {
-        f.mesh.position.y = FLOOR + 0.03; f.falling = false;
-        f.mesh.rotation.x = 0; f.mesh.rotation.z = (Math.random() - 0.5) * 0.6;
+      f.mesh.rotation.x += (f.spinX || 0) * dt;
+      // keep scattered food inside the classroom
+      f.mesh.position.x = Math.max(-14.6, Math.min(-3.9, f.mesh.position.x));
+      f.mesh.position.z = Math.max(-19.2, Math.min(-2.6, f.mesh.position.z));
+      if (f.vy < 0 && foodBottom(f) <= FLOOR + 0.01) {
+        if ((f.bounces || 0) < 1 && f.vy < -2.5) {
+          // one small bounce
+          f.bounces = (f.bounces || 0) + 1;
+          const b = foodBottom(f);
+          f.mesh.position.y += FLOOR + 0.01 - b;
+          f.vy = -f.vy * 0.32; f.vx *= 0.6; f.vz *= 0.6;
+        } else {
+          landFood(f);
+        }
       }
     }
     placeBubble();
@@ -1721,5 +1998,803 @@ export function createNewYearSystem(M, Coop, ctx) {
     return { playing: SC.playing, t: SC.t, done: SC.done, flip: SC.flipP, broke: SC.broke, students: SC.students.length, built: SC.built };
   }
 
-  return { state, build, unmount, update, updateCamera, renderHudActions, openGift, throwSnowball, toggleNewYearSkin, applyLocalSnowSplat, startScene, skipScene, sceneInfo, scene: SC };
+
+  /* ====================================================================== */
+  /* ICE GOLEM BOSS FIGHT (HP bar, ice blocks w/ telegraph shadow, stomp    */
+  /* slippery ice patches, pumpkin snowman waves, fire 2x weakness, melting */
+  /* puddle victory, co-op host-authoritative sync, REPLAY SCENE reset)     */
+  /* ====================================================================== */
+  const GOLEM_MAX_HP = 260;
+  const BOSS = {
+    phase: 'idle',        // 'idle' | 'fighting' | 'melting' | 'defeated'
+    hp: GOLEM_MAX_HP,
+    maxHp: GOLEM_MAX_HP,
+    playerHp: 100,
+    playerMaxHp: 100,
+    playerHits: 0,
+    playerIframes: 0,
+    atkCd: 2.0,
+    atkType: null,        // null | 'throw' | 'stomp' | 'summon'
+    atkT: 0,
+    atkDone: false,
+    atkTarget: null,
+    telegraphMesh: null,
+    stompRing: null,
+    iceBlocks: [],
+    icePatches: [],
+    enemySnowballs: [],
+    hitFlash: 0,
+    hackStunT: 0,
+    meltT: 0,
+    attackCd: 0,
+    bannerTimer: 0,
+    waveCount: 0,
+    nextSnowmanId: 10,
+    syncT: 0,
+    slipVx: 0,
+    slipVz: 0,
+    seenProj: new WeakSet(),
+    abPrev: { explode: null, lastHackMs: 0, sizeMode: 0, wasOnGround: true, prevX: 0, prevZ: 0, hasPrev: false, lastSlamMs: 0, lastTpMs: 0, lastSuperMs: 0, lastBottleMs: 0 }
+  };
+
+  function bossMyChar() { const p = M.playerMesh && M.playerMesh(); return (p && p.userData && p.userData.name) || 'Wither Skeleton'; }
+  function bossMyName() { return (Coop && Coop.nick) || (Coop && Coop.name) || bossMyChar(); }
+  function isBossHero(ch = bossMyChar()) { return ch === 'Wither Skeleton' || ch === 'Herobrine'; }
+  function isBossHost() { return !Coop || !Coop.active || !!Coop.isHost; }
+  function sendNyBoss(payload) {
+    if (Coop && Coop.active && Coop.send) {
+      Coop.send(Object.assign({ t: 'ny_boss', id: Coop.id, eid: Coop.newEid ? Coop.newEid() : String(Math.random()) }, payload));
+    }
+  }
+  function showBossBanner(msg, dur = 3.2) {
+    bossBannerEl.textContent = msg;
+    bossBannerEl.classList.remove('hidden');
+    BOSS.bannerTimer = dur;
+  }
+  function spawnBossDmgPop(wx, wy, wz, text, color = '#9be8ff', crit = false) {
+    if (!camera) return;
+    const v = new THREE.Vector3(wx, wy, wz).project(camera);
+    if (v.z > 1) return;
+    const el = document.createElement('div');
+    el.className = crit ? 'ny-dmg-pop crit' : 'ny-dmg-pop';
+    el.textContent = text;
+    el.style.color = color;
+    el.style.left = Math.round((v.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+    el.style.top = Math.round((-v.y * 0.5 + 0.5) * window.innerHeight) + 'px';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 860);
+  }
+  function refreshBossHud() {
+    const ch = bossMyChar();
+    BOSS.playerMaxHp = isBossHero(ch) ? 150 : 100;
+    nyBossHpTxt.textContent = Math.max(0, Math.ceil(BOSS.hp)) + ' / ' + BOSS.maxHp;
+    nyBossHpFill.style.width = Math.max(0, Math.min(100, (BOSS.hp / BOSS.maxHp) * 100)) + '%';
+    if (isBossHero(ch)) {
+      nyPlayerLbl.textContent = ch === 'Wither Skeleton' ? '🖤 WITHER HP' : '⚡ HEROBRINE HP';
+      nyPlayerHpTxt.textContent = Math.max(0, Math.ceil(BOSS.playerHp)) + ' / ' + BOSS.playerMaxHp;
+      nyPlayerHpFill.style.width = Math.max(0, Math.min(100, (BOSS.playerHp / BOSS.playerMaxHp) * 100)) + '%';
+    } else {
+      const left = Math.max(0, 2 - BOSS.playerHits);
+      nyPlayerLbl.textContent = '❤️ ' + ch.toUpperCase() + ' (' + left + '/2 hits)';
+      nyPlayerHpTxt.textContent = left + ' / 2';
+      nyPlayerHpFill.style.width = (left * 50) + '%';
+    }
+    const aliveSm = state.snowmen.filter(s => s.alive).length;
+    if (BOSS.hackStunT > 0) {
+      nyBossSub.textContent = '💻 HACKED & FROZEN! (' + BOSS.hackStunT.toFixed(1) + 's)';
+      nyBossSub.className = 'hacked';
+    } else {
+      nyBossSub.textContent = '🔥 Weak to Fire (2×)! • Snowmen: ' + aliveSm;
+      nyBossSub.className = '';
+    }
+  }
+  function clearBossFx() {
+    for (const b of BOSS.iceBlocks) {
+      if (b.mesh && b.mesh.parent) b.mesh.parent.remove(b.mesh);
+      if (b.shadow && b.shadow.parent) b.shadow.parent.remove(b.shadow);
+    }
+    for (const p of BOSS.icePatches) if (p.mesh && p.mesh.parent) p.mesh.parent.remove(p.mesh);
+    for (const sb of BOSS.enemySnowballs) if (sb.mesh && sb.mesh.parent) sb.mesh.parent.remove(sb.mesh);
+    if (BOSS.telegraphMesh && BOSS.telegraphMesh.parent) BOSS.telegraphMesh.parent.remove(BOSS.telegraphMesh);
+    if (BOSS.stompRing && BOSS.stompRing.parent) BOSS.stompRing.parent.remove(BOSS.stompRing);
+    BOSS.iceBlocks = [];
+    BOSS.icePatches = [];
+    BOSS.enemySnowballs = [];
+    BOSS.telegraphMesh = null;
+    BOSS.stompRing = null;
+    BOSS.slipVx = 0; BOSS.slipVz = 0;
+  }
+
+  function resetGolemFight(send = false) {
+    clearBossFx();
+    BOSS.phase = 'idle';
+    BOSS.hp = GOLEM_MAX_HP;
+    BOSS.playerMaxHp = isBossHero() ? 150 : 100;
+    BOSS.playerHp = BOSS.playerMaxHp;
+    BOSS.playerHits = 0;
+    BOSS.playerIframes = 0;
+    BOSS.atkType = null;
+    BOSS.atkCd = 2.0;
+    BOSS.hitFlash = 0;
+    BOSS.hackStunT = 0;
+    BOSS.meltT = 0;
+    BOSS.waveCount = 0;
+    if (state.iceGolem) {
+      const ig = state.iceGolem;
+      ig.x = ig.homeX; ig.z = ig.homeZ;
+      ig.mesh.visible = true;
+      ig.mesh.position.set(ig.homeX, 0, ig.homeZ);
+      ig.mesh.scale.set(1, 1, 1);
+      ig.mesh.rotation.set(0, ig.baseYaw, 0);
+      ig.lArm.rotation.set(0, 0, 0);
+      ig.rArm.rotation.set(0, 0, 0);
+      if (ig.plat) ig.plat.taken = false;
+      if (ig.puddle) { ig.puddle.visible = false; ig.puddle.scale.set(0.1, 1, 0.1); }
+      for (const m of (ig.hitMaterials || [])) if (m && m.emissive) m.emissive.setRGB(0, 0, 0);
+    }
+    // Remove extra wave snowmen and restore initial army snowmen
+    for (let i = state.snowmen.length - 1; i >= 0; i--) {
+      const sm = state.snowmen[i];
+      if (sm.isWave) {
+        if (sm.mesh && sm.mesh.parent) sm.mesh.parent.remove(sm.mesh);
+        state.snowmen.splice(i, 1);
+      } else {
+        sm.alive = true; sm.hp = sm.maxHp;
+        sm.x = sm.homeX; sm.z = sm.homeZ;
+        sm.mesh.visible = true;
+        sm.mesh.position.set(sm.homeX, 0, sm.homeZ);
+        sm.mesh.scale.set(1, 1, 1);
+        sm.mesh.rotation.set(0, sm.baseYaw, 0);
+      }
+    }
+    bossHudEl.classList.add('hidden');
+    btnNyAttack.classList.add('hidden');
+    bossBannerEl.classList.add('hidden');
+    refreshBossHud();
+    if (send) sendNyBoss({ act: 'reset' });
+  }
+
+  function startGolemFight(send = true) {
+    if (!state.active || !state.iceGolem || BOSS.phase === 'fighting') return;
+    clearBossFx();
+    BOSS.phase = 'fighting';
+    BOSS.hp = GOLEM_MAX_HP;
+    BOSS.playerMaxHp = isBossHero() ? 150 : 100;
+    BOSS.playerHp = BOSS.playerMaxHp;
+    BOSS.playerHits = 0;
+    BOSS.playerIframes = 0;
+    BOSS.atkType = null;
+    BOSS.atkCd = 1.8;
+    BOSS.hitFlash = 0;
+    BOSS.hackStunT = 0;
+    BOSS.meltT = 0;
+    if (state.iceGolem.plat) state.iceGolem.plat.taken = true;
+    if (state.iceGolem.puddle) state.iceGolem.puddle.visible = false;
+    state.iceGolem.mesh.visible = true;
+    state.iceGolem.mesh.scale.set(1, 1, 1);
+    for (const sm of state.snowmen) {
+      if (!sm.isWave) { sm.alive = true; sm.hp = sm.maxHp; sm.mesh.visible = true; }
+    }
+    refreshBossHud();
+    showBossBanner('🧊 ICE GOLEM ATTACKS! Use Snowballs, ⚔️ ATTACK & powers! (🔥 Fire = 2×!)', 4.5);
+    try { M.AudioSys && M.AudioSys.sfx('boom'); } catch (e) {}
+    if (send) sendNyBoss({ act: 'start' });
+  }
+
+  function hurtPlayerFromBoss(amt, kx = 0, kz = 0, reason = 'Frozen by ICE GOLEM!') {
+    if (BOSS.phase !== 'fighting' || BOSS.playerIframes > 0) return;
+    if (window.__mspAfk && window.__mspAfk.active) return;
+    BOSS.playerIframes = 0.9;
+    const ch = bossMyChar();
+    if (!isBossHero(ch)) {
+      BOSS.playerHits++;
+      refreshBossHud();
+      G.shake = 0.48;
+      spawnBossDmgPop(G.x, G.y + 2.2, G.z, 'HIT ' + BOSS.playerHits + '/2 🧊', '#ff5b6e');
+      if (BOSS.playerHits >= 2) {
+        BOSS.playerHits = 0;
+        BOSS.playerHp = BOSS.playerMaxHp;
+        refreshBossHud();
+        if (M.triggerWasted) {
+          M.triggerWasted('hit');
+          const wr = document.getElementById('wastedReason');
+          if (wr) wr.textContent = reason;
+        }
+        return;
+      }
+      G.vx = kx; G.vy = Math.max(G.vy, 6); G.vz = kz;
+      try { M.AudioSys && M.AudioSys.sfx('hit'); } catch (e) {}
+      showBossBanner('❄️ HIT! (1 more hit = WASTED!)', 1.8);
+      return;
+    }
+    // Wither Skeleton & Herobrine: 150 HP & 0.75x damage (tougher, same as Mars!)
+    const scaled = Math.max(8, Math.round(amt * 0.75));
+    BOSS.playerHp = Math.max(0, BOSS.playerHp - scaled);
+    refreshBossHud();
+    G.vx = kx; G.vy = Math.max(G.vy, 6); G.vz = kz;
+    G.shake = 0.3;
+    spawnBossDmgPop(G.x, G.y + 2.2, G.z, '-' + scaled + ' ❤️', '#ff5b6e');
+    try { M.AudioSys && M.AudioSys.sfx('hit'); } catch (e) {}
+    if (BOSS.playerHp <= 0) {
+      BOSS.playerHp = Math.round(BOSS.playerMaxHp * 0.5);
+      refreshBossHud();
+      showBossBanner('❄️ FROZEN! Shook off the ice!', 2.2);
+    }
+  }
+
+  function applyGolemDamage(amt, attackerName, opts = {}, broadcastResult = true) {
+    if (!state.active || BOSS.phase !== 'fighting' || !state.iceGolem) return;
+    const ig = state.iceGolem;
+    BOSS.hp = Math.max(0, BOSS.hp - amt);
+    BOSS.hitFlash = 0.24;
+    ig.wobble = 1.0;
+    refreshBossHud();
+    const label = opts.tag || ('-' + amt + ' 🧊');
+    const col = opts.color || '#9be8ff';
+    spawnBossDmgPop(ig.x, 6.2, ig.z, label, col, !!opts.crit);
+    if (M.spawnBurst) M.spawnBurst(ig.x, 3.5, ig.z, opts.burstCol || 0x8be6ff, opts.crit ? 26 : 16, 7.5);
+    try { M.AudioSys && M.AudioSys.sfx(opts.crit ? 'checkpoint' : 'hit'); } catch (e) {}
+    if (broadcastResult) sendNyBoss({ act: 'dmg', hp: BOSS.hp, amt, by: attackerName, tag: label, color: col, crit: !!opts.crit });
+    if (BOSS.hp <= 0) triggerGolemMelt(attackerName, broadcastResult);
+  }
+
+  function requestBossDamage(amt, opts = {}) {
+    if (!state.active || BOSS.phase !== 'fighting') return;
+    if (isBossHost()) {
+      applyGolemDamage(amt, bossMyName(), opts, true);
+    } else {
+      sendNyBoss({ act: 'hit', amt, by: bossMyName(), tag: opts.tag || ('-' + amt + ' 🧊'), color: opts.color || '#9be8ff', crit: !!opts.crit });
+    }
+  }
+
+  function killSnowman(sm, broadcastKill = true) {
+    if (!sm || !sm.alive) return;
+    sm.alive = false; sm.hp = 0;
+    sm.mesh.visible = false;
+    if (M.spawnBurst) M.spawnBurst(sm.x, 1.2, sm.z, 0xffffff, 22, 6.5);
+    spawnBossDmgPop(sm.x, 2.2, sm.z, '⛄ POOF!', '#ffffff');
+    try { M.AudioSys && M.AudioSys.sfx('bounce'); } catch (e) {}
+    refreshBossHud();
+    if (broadcastKill) sendNyBoss({ act: 'sm_die', sid: sm.id });
+  }
+
+  function requestSnowmanDamage(sm, dmg = 1) {
+    if (!sm || !sm.alive) return;
+    if (isBossHost()) {
+      sm.hp -= dmg;
+      sm.wobble = 1.0;
+      spawnBossDmgPop(sm.x, 2.1, sm.z, '-' + dmg + ' ⛄', '#e0f7fa');
+      if (sm.hp <= 0) killSnowman(sm, true);
+    } else {
+      sendNyBoss({ act: 'sm_hit', sid: sm.id, dmg });
+    }
+  }
+
+  function hackStunGolem(dur = 3.0, dmg = 26, by = bossMyName(), send = true) {
+    if (!state.active || BOSS.phase !== 'fighting') return;
+    BOSS.hackStunT = Math.max(BOSS.hackStunT, dur);
+    BOSS.atkType = null;
+    if (BOSS.telegraphMesh && BOSS.telegraphMesh.parent) { BOSS.telegraphMesh.parent.remove(BOSS.telegraphMesh); BOSS.telegraphMesh = null; }
+    showBossBanner('💻 WITHER HACK! ICE GOLEM FROZEN!', 2.4);
+    if (M.spawnBurst && state.iceGolem) M.spawnBurst(state.iceGolem.x, 3.5, state.iceGolem.z, 0x39ff5a, 28, 8);
+    if (send) sendNyBoss({ act: 'hack_stun', dur, by });
+    if (dmg > 0) requestBossDamage(dmg, { tag: '💻 HACK! -' + dmg, color: '#39ff5a', burstCol: 0x39ff5a });
+  }
+
+  function triggerGolemMelt(winnerName, send = true) {
+    if (BOSS.phase === 'melting' || BOSS.phase === 'defeated') return;
+    clearBossFx();
+    BOSS.phase = 'melting';
+    BOSS.meltT = 0;
+    BOSS.hp = 0;
+    refreshBossHud();
+    // Poof all remaining snowmen
+    for (const sm of state.snowmen) if (sm.alive) killSnowman(sm, false);
+    if (state.iceGolem && state.iceGolem.puddle) {
+      state.iceGolem.puddle.position.set(state.iceGolem.x, 0.01, state.iceGolem.z);
+      state.iceGolem.puddle.scale.set(0.1, 1, 0.1);
+      state.iceGolem.puddle.visible = true;
+    }
+    if (M.spawnBurst && state.iceGolem) {
+      M.spawnBurst(state.iceGolem.x, 3.0, state.iceGolem.z, 0x4fc3f7, 40, 10);
+      M.spawnBurst(state.iceGolem.x, 2.0, state.iceGolem.z, 0xe0f7fa, 24, 8);
+    }
+    try { M.AudioSys && M.AudioSys.sfx('checkpoint'); } catch (e) {}
+    if (M.addLocalCoins) M.addLocalCoins(50);
+    showBossBanner('🏆 ICE GOLEM MELTED! +50 🪙', 5.0);
+    M.toast && M.toast('🏆 ' + winnerName + ' melted the Ice Golem! +50 🪙');
+    if (send) sendNyBoss({ act: 'win', by: winnerName });
+  }
+
+  function playerMeleeGolem() {
+    if (!state.active || BOSS.phase !== 'fighting' || BOSS.attackCd > 0 || SC.playing) return;
+    const ig = state.iceGolem;
+    if (!ig) return;
+    BOSS.attackCd = 0.58;
+    const ch = bossMyChar();
+    // Cleave any nearby pumpkin snowmen
+    for (const sm of state.snowmen) {
+      if (sm.alive && Math.hypot(G.x - sm.x, G.z - sm.z) < 5.5) requestSnowmanDamage(sm, 3);
+    }
+    const dist = Math.hypot(G.x - ig.x, G.z - ig.z);
+    if (dist > 14) {
+      M.toast && M.toast('Move closer to melee (or throw ❄️ Snowballs)!');
+      return;
+    }
+    G.facing = Math.atan2(ig.x - G.x, ig.z - G.z);
+    let dmg = 16, opts = { tag: '⚔️ -16', color: '#9be8ff' };
+    if (ch === 'Zombie Pigman') { dmg = 24; opts = { tag: '🗡️ GOLD SLASH! -24', color: '#ffd84d', burstCol: 0xffd84d, crit: true }; }
+    else if (ch === 'Wither Skeleton' || ch === 'Herobrine') { dmg = 24; opts = { tag: (ch === 'Herobrine' ? '⚡' : '🖤') + ' -24', color: '#ffe45c' }; }
+    requestBossDamage(dmg, opts);
+  }
+
+  btnNyAttack.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); playerMeleeGolem(); };
+  btnNyAttack.onclick = (e) => { e.stopPropagation(); playerMeleeGolem(); };
+
+  function spawnTelegraphedIceBlock(tx, tz) {
+    if (!state.group || !state.iceGolem) return;
+    const ig = state.iceGolem;
+    const sh = new THREE.Mesh(
+      new THREE.RingGeometry(0.4, 2.3, 20),
+      new THREE.MeshBasicMaterial({ color: 0x0b3b66, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+    );
+    sh.rotation.x = -Math.PI / 2;
+    sh.position.set(tx, 0.08, tz);
+    state.group.add(sh);
+    const blk = new THREE.Mesh(BOX, mat(0x9be8ff, { emissive: 0x1b6688, emissiveIntensity: 0.35 }));
+    blk.scale.set(1.35, 1.35, 1.35);
+    blk.position.set(ig.x, 5.2, ig.z);
+    state.group.add(blk);
+    BOSS.iceBlocks.push({
+      mesh: blk, shadow: sh,
+      sx: ig.x, sy: 5.2, sz: ig.z,
+      tx, tz, t: 0, dur: 0.95
+    });
+  }
+
+  function spawnIcePatch(px, pz) {
+    if (!state.group) return;
+    if (BOSS.icePatches.length >= 3) {
+      const old = BOSS.icePatches.shift();
+      if (old.mesh && old.mesh.parent) old.mesh.parent.remove(old.mesh);
+    }
+    const patch = new THREE.Mesh(
+      new THREE.CylinderGeometry(4.4, 4.6, 0.07, 20),
+      new THREE.MeshLambertMaterial({ color: 0xaeeeff, emissive: 0x1a6a99, transparent: true, opacity: 0.74 })
+    );
+    patch.position.set(px, 0.04, pz);
+    state.group.add(patch);
+    BOSS.icePatches.push({ mesh: patch, x: px, z: pz, r: 4.4, life: 11.0 });
+    if (M.spawnBurst) M.spawnBurst(px, 0.5, pz, 0x9be8ff, 26, 8);
+    try { M.AudioSys && M.AudioSys.sfx('boom'); } catch (e) {}
+  }
+
+  function spawnSnowmanWave(list, broadcastWave = true) {
+    if (!state.group) return;
+    BOSS.waveCount++;
+    const spawned = [];
+    for (const item of list) {
+      const sm = buildPumpkinSnowman(state.group, item.x, item.z, 0, { angry: true, santaHat: item.hat, isWave: true, id: item.id });
+      const obj = state.snowmen[state.snowmen.length - 1];
+      if (obj) spawned.push({ id: obj.id, x: obj.x, z: obj.z, hat: !!item.hat });
+      if (M.spawnBurst) M.spawnBurst(item.x, 1.0, item.z, 0xffffff, 14, 5);
+    }
+    showBossBanner('⛄ ICE GOLEM SUMMONED PUMPKIN SNOWMEN!', 2.6);
+    refreshBossHud();
+    if (broadcastWave) sendNyBoss({ act: 'wave', list: spawned });
+  }
+
+  function checkBossPlayerAbilities() {
+    if (BOSS.phase !== 'fighting' || !state.iceGolem) return;
+    const ig = state.iceGolem;
+    const ch = bossMyChar();
+    const nowMs = performance.now();
+    const dist = Math.hypot(G.x - ig.x, G.z - ig.z);
+    const ap = BOSS.abPrev;
+
+    // 1. Ghast FIREBALL (WEAK TO FIRE = 2x DAMAGE = 44!) & Skeleton ARROW (18)
+    for (const pr of (W.projectiles || [])) {
+      if (!pr || !pr.mesh || BOSS.seenProj.has(pr)) continue;
+      const p = pr.mesh.position;
+      // Check snowmen first
+      let hitSm = false;
+      for (const sm of state.snowmen) {
+        if (!sm.alive) continue;
+        if (Math.hypot(p.x - sm.x, p.z - sm.z) < 1.8 && p.y < 3.2) {
+          BOSS.seenProj.add(pr); pr.life = 0;
+          requestSnowmanDamage(sm, 3);
+          hitSm = true; break;
+        }
+      }
+      if (hitSm) continue;
+      if (Math.hypot(p.x - ig.x, p.z - ig.z) < 4.5 && p.y > -0.5 && p.y < 7.5) {
+        BOSS.seenProj.add(pr); pr.life = 0;
+        if (pr.kind === 'fire') {
+          requestBossDamage(44, { tag: '🔥 FIRE 2×! -44', color: '#ff8a2b', burstCol: 0xff5500, crit: true });
+        } else {
+          requestBossDamage(18, { tag: '🏹 ARROW! -18', color: '#8ef8ff', burstCol: 0x8ef8ff });
+        }
+      }
+    }
+    for (const s of (ctx && ctx.arrows ? ctx.arrows : [])) {
+      if (!s || !s.mesh || s.mine === false || BOSS.seenProj.has(s)) continue;
+      const p = s.mesh.position;
+      if (Math.hypot(p.x - ig.x, p.z - ig.z) < 4.5 && p.y > -0.5 && p.y < 7.5) {
+        BOSS.seenProj.add(s); s.life = 0;
+        requestBossDamage(18, { tag: '🏹 ARROW! -18', color: '#8ef8ff', burstCol: 0x8ef8ff });
+      }
+    }
+
+    // 2. Creeper EXPLODE
+    if (G.explode && G.explode !== ap.explode) {
+      ap.explode = G.explode;
+      for (const sm of state.snowmen) if (sm.alive && Math.hypot(G.x - sm.x, G.z - sm.z) < 8) requestSnowmanDamage(sm, 3);
+      if (dist < 16) requestBossDamage(26, { tag: '💥 EXPLODE! -26', color: '#a6ff5c', burstCol: 0xffaa22, crit: true });
+    }
+    if (!G.explode) ap.explode = null;
+
+    // 3. Wither HACK -> freezes/stuns Ice Golem + damage!
+    if (G.hackTimer > 5.3 && nowMs - ap.lastHackMs > 2800 && dist < 28) {
+      ap.lastHackMs = nowMs;
+      hackStunGolem(3.0, 26, bossMyName(), true);
+    }
+
+    // 4. Slime SIZE BIG slam
+    const sz = G.sizeMode || 0;
+    if (((sz === 1 && ap.sizeMode !== 1) || (sz === 1 && !ap.wasOnGround && G.onGround)) && dist < 15 && nowMs - ap.lastSlamMs > 1200) {
+      ap.lastSlamMs = nowMs;
+      G.shake = 0.4;
+      for (const sm of state.snowmen) if (sm.alive && Math.hypot(G.x - sm.x, G.z - sm.z) < 7) requestSnowmanDamage(sm, 3);
+      requestBossDamage(24, { tag: '🟢 BIG SLAM! -24', color: '#74ff58', burstCol: 0x55ee44 });
+    }
+    ap.sizeMode = sz; ap.wasOnGround = !!G.onGround;
+
+    // 5. Enderman / Herobrine TELEPORT STRIKE
+    if (ap.hasPrev && (ch === 'Enderman' || ch === 'Herobrine')) {
+      const jumpD = Math.hypot(G.x - ap.prevX, G.z - ap.prevZ);
+      if (jumpD > 3.5 && dist < 15 && nowMs - ap.lastTpMs > 1200) {
+        ap.lastTpMs = nowMs;
+        requestBossDamage(24, { tag: '🟣 TP STRIKE! -24', color: '#e08cff', burstCol: 0xd85aff });
+      }
+    }
+    ap.prevX = G.x; ap.prevZ = G.z; ap.hasPrev = true;
+
+    // 6. Herobrine Super Jump Lightning
+    if (ch === 'Herobrine' && G.vy > 19 && dist < 16 && nowMs - ap.lastSuperMs > 2000) {
+      ap.lastSuperMs = nowMs;
+      requestBossDamage(26, { tag: '⚡ LIGHTNING! -26', color: '#ffffff', burstCol: 0xfff3a0 });
+    }
+
+    // 7. Zombie Bottle Flip
+    if (M.Flip && M.Flip.active && M.Flip.t > 0.25 && dist < 16 && nowMs - ap.lastBottleMs > 2200) {
+      ap.lastBottleMs = nowMs;
+      requestBossDamage(18, { tag: '🍾 BOTTLE HIT! -18', color: '#7ee6ff', burstCol: 0x55ddff });
+    }
+  }
+
+  function pickGolemTarget() {
+    const ig = state.iceGolem;
+    const list = [{ x: G.x, y: G.y, z: G.z, d: Math.hypot(G.x - ig.x, G.z - ig.z) }];
+    if (Coop && Coop.remotes) {
+      for (const r of Coop.remotes.values()) {
+        if (!r || !r.root || (Coop.sameArena && !Coop.sameArena(r))) continue;
+        const p = r.root.position;
+        list.push({ x: p.x, y: p.y, z: p.z, d: Math.hypot(p.x - ig.x, p.z - ig.z) });
+      }
+    }
+    list.sort((a, b) => a.d - b.d);
+    return list[0];
+  }
+
+  function updateGolemBoss(dt, t) {
+    if (!state.active || !state.iceGolem) return;
+    const ig = state.iceGolem;
+    const playing = G.state === 'playing' && !SC.playing;
+
+    if (BOSS.bannerTimer > 0) {
+      BOSS.bannerTimer -= dt;
+      if (BOSS.bannerTimer <= 0) bossBannerEl.classList.add('hidden');
+    }
+    if (BOSS.attackCd > 0) BOSS.attackCd = Math.max(0, BOSS.attackCd - dt);
+    if (BOSS.playerIframes > 0) BOSS.playerIframes = Math.max(0, BOSS.playerIframes - dt);
+
+    const showUi = playing && (BOSS.phase === 'fighting' || BOSS.phase === 'melting');
+    bossHudEl.classList.toggle('hidden', !showUi);
+    if (showUi && suggestEl) suggestEl.classList.add('hidden');
+    btnNyAttack.classList.toggle('hidden', !(playing && BOSS.phase === 'fighting'));
+
+    // Melting animation on victory!
+    if (BOSS.phase === 'melting') {
+      BOSS.meltT += dt;
+      const p = Math.min(1, BOSS.meltT / 2.6);
+      const ease = p * p * (3 - 2 * p);
+      ig.mesh.scale.set(1 + ease * 0.48, Math.max(0.04, 1 - ease * 0.96), 1 + ease * 0.48);
+      if (ig.puddle) {
+        ig.puddle.visible = true;
+        ig.puddle.scale.set(0.15 + ease * 0.85, 1, 0.15 + ease * 0.85);
+      }
+      if (Math.random() < 0.35 && M.spawnBurst) M.spawnBurst(ig.x + (Math.random() - 0.5) * 3, 0.6 + (1 - ease) * 3, ig.z + (Math.random() - 0.5) * 3, 0x80deea, 3, 3);
+      if (p >= 1) {
+        ig.mesh.visible = false;
+        BOSS.phase = 'defeated';
+        bossHudEl.classList.add('hidden');
+      }
+      return;
+    }
+
+    if (BOSS.phase !== 'fighting' || !playing) return;
+
+    checkBossPlayerAbilities();
+
+    // Hit flash & Hack stun visuals
+    if (BOSS.hitFlash > 0) BOSS.hitFlash = Math.max(0, BOSS.hitFlash - dt);
+    if (BOSS.hackStunT > 0) { BOSS.hackStunT = Math.max(0, BOSS.hackStunT - dt); refreshBossHud(); }
+    for (const m of (ig.hitMaterials || [])) {
+      if (!m || !m.emissive) continue;
+      if (BOSS.hitFlash > 0) {
+        const k = Math.min(1, BOSS.hitFlash / 0.24);
+        m.emissive.setRGB(0.65 * k, 0.85 * k, 1.0 * k);
+      } else if (BOSS.hackStunT > 0) {
+        m.emissive.setRGB(0.06, 0.35 + Math.sin(t * 12) * 0.12, 0.12);
+      } else {
+        m.emissive.setRGB(0, 0, 0);
+      }
+    }
+
+    // Update flying ice blocks with ground telegraph shadows
+    for (let i = BOSS.iceBlocks.length - 1; i >= 0; i--) {
+      const b = BOSS.iceBlocks[i];
+      b.t += dt;
+      const u = Math.min(1, b.t / b.dur);
+      b.mesh.position.set(
+        b.sx + (b.tx - b.sx) * u,
+        b.sy * (1 - u) + 0.6 * u + Math.sin(u * Math.PI) * 5.2,
+        b.sz + (b.tz - b.sz) * u
+      );
+      b.mesh.rotation.x += dt * 5; b.mesh.rotation.z += dt * 4;
+      if (b.shadow) {
+        const s = 0.65 + u * 0.5;
+        b.shadow.scale.setScalar(s);
+        b.shadow.material.opacity = 0.45 + 0.4 * Math.sin(t * 18);
+      }
+      if (u >= 1) {
+        if (M.spawnBurst) M.spawnBurst(b.tx, 0.5, b.tz, 0x9be8ff, 22, 7.5);
+        try { M.AudioSys && M.AudioSys.sfx('boom'); } catch (e) {}
+        if (Math.hypot(G.x - b.tx, G.z - b.tz) < 2.7 && G.y < 3.0) {
+          const ang = Math.atan2(G.x - b.tx, G.z - b.tz);
+          hurtPlayerFromBoss(24, Math.sin(ang) * 10, Math.cos(ang) * 10, 'Hit by Ice Golem block!');
+        }
+        if (b.mesh.parent) b.mesh.parent.remove(b.mesh);
+        if (b.shadow && b.shadow.parent) b.shadow.parent.remove(b.shadow);
+        BOSS.iceBlocks.splice(i, 1);
+      }
+    }
+
+    // Update slippery ice patches + apply icy sliding to player when standing on one!
+    let onIce = false;
+    for (let i = BOSS.icePatches.length - 1; i >= 0; i--) {
+      const p = BOSS.icePatches[i];
+      p.life -= dt;
+      if (p.life < 2.0) p.mesh.material.opacity = Math.max(0, (p.life / 2.0) * 0.74);
+      if (Math.hypot(G.x - p.x, G.z - p.z) < p.r && G.y < 0.8) onIce = true;
+      if (p.life <= 0) {
+        if (p.mesh.parent) p.mesh.parent.remove(p.mesh);
+        BOSS.icePatches.splice(i, 1);
+      }
+    }
+    if (onIce && bossMyChar() !== 'Wither Skeleton') {
+      BOSS.slipVx = BOSS.slipVx * 0.92 + (G.vx || 0) * 0.14;
+      BOSS.slipVz = BOSS.slipVz * 0.92 + (G.vz || 0) * 0.14;
+      G.x += BOSS.slipVx * dt * 0.75;
+      G.z += BOSS.slipVz * dt * 0.75;
+    } else {
+      BOSS.slipVx *= 0.8; BOSS.slipVz *= 0.8;
+    }
+
+    // Update enemy snowballs thrown by pumpkin-head snowmen
+    for (let i = BOSS.enemySnowballs.length - 1; i >= 0; i--) {
+      const sb = BOSS.enemySnowballs[i];
+      sb.life -= dt;
+      sb.vy -= 11.5 * dt;
+      sb.mesh.position.x += sb.vx * dt;
+      sb.mesh.position.y += sb.vy * dt;
+      sb.mesh.position.z += sb.vz * dt;
+      const pos = sb.mesh.position;
+      let rm = sb.life <= 0 || pos.y <= 0.12 || snowballHitsCover(pos);
+      if (!rm && Math.hypot(pos.x - G.x, pos.z - G.z) < 1.25 && pos.y >= G.y - 0.1 && pos.y <= G.y + 2.4) {
+        applyLocalSnowSplat(sb.vx * 0.35, sb.vz * 0.35, 'Pumpkin Snowman');
+        hurtPlayerFromBoss(14, sb.vx * 0.35, sb.vz * 0.35, 'Snowballed by Pumpkin Snowmen!');
+        rm = true;
+      }
+      if (rm) {
+        if (sb.mesh.parent) sb.mesh.parent.remove(sb.mesh);
+        BOSS.enemySnowballs.splice(i, 1);
+      }
+    }
+
+    // Pumpkin-head snowmen AI: face players, hop slightly, throw snowballs!
+    const target = pickGolemTarget();
+    for (const sm of state.snowmen) {
+      if (!sm.alive) continue;
+      if (sm.wobble > 0) sm.wobble = Math.max(0, sm.wobble - dt * 2.4);
+      const dx = target.x - sm.x, dz = target.z - sm.z;
+      const d = Math.hypot(dx, dz) || 1;
+      const yaw = Math.atan2(dx, dz);
+      sm.mesh.rotation.y = yaw;
+      sm.mesh.rotation.z = sm.wobble > 0 ? Math.sin(sm.wobble * 24) * 0.25 * sm.wobble : 0;
+      if (isBossHost() && d > 7.5 && d < 26) {
+        sm.x += (dx / d) * 1.4 * dt;
+        sm.z += (dz / d) * 1.4 * dt;
+        sm.x = Math.max(-16, Math.min(20, sm.x));
+        sm.z = Math.max(3.0, Math.min(24, sm.z));
+      }
+      sm.mesh.position.set(sm.x, Math.abs(Math.sin(t * 4 + sm.id)) * 0.18, sm.z);
+      sm.shootCd -= dt;
+      if (sm.shootCd <= 0 && d < 24 && BOSS.enemySnowballs.length < 10) {
+        sm.shootCd = 2.6 + Math.random() * 1.8;
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), mat(0xf4fbff));
+        ball.position.set(sm.x, 1.5, sm.z);
+        state.group.add(ball);
+        const spd = 13.5;
+        const tf = Math.max(0.35, d / spd);
+        BOSS.enemySnowballs.push({
+          mesh: ball,
+          vx: dx / tf,
+          vy: (target.y + 1.1 - 1.5) / tf + 0.5 * 11.5 * tf,
+          vz: dz / tf,
+          life: 2.5
+        });
+      }
+    }
+
+    // Host-authoritative Ice Golem movement & attacks
+    if (isBossHost() && BOSS.hackStunT <= 0) {
+      const dx = target.x - ig.x, dz = target.z - ig.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      const yaw = Math.atan2(dx, dz);
+      ig.mesh.rotation.y = yaw;
+
+      if (!BOSS.atkType) {
+        if (dist > 6.5) {
+          const spd = 3.2;
+          ig.x = Math.max(-16, Math.min(20, ig.x + (dx / dist) * spd * dt));
+          ig.z = Math.max(3.8, Math.min(24, ig.z + (dz / dist) * spd * dt));
+          ig.lArm.rotation.x = Math.sin(t * 4.5) * 0.45;
+          ig.rArm.rotation.x = -Math.sin(t * 4.5) * 0.45;
+        } else {
+          ig.lArm.rotation.x *= 0.85; ig.rArm.rotation.x *= 0.85;
+        }
+        BOSS.atkCd -= dt;
+        if (BOSS.atkCd <= 0) {
+          const aliveSm = state.snowmen.filter(s => s.alive).length;
+          if (aliveSm < 3 && Math.random() < 0.45) BOSS.atkType = 'summon';
+          else if (dist < 10 && Math.random() < 0.55) BOSS.atkType = 'stomp';
+          else BOSS.atkType = 'throw';
+          BOSS.atkT = 0; BOSS.atkDone = false;
+          BOSS.atkTarget = { x: target.x, z: target.z };
+        }
+      } else if (BOSS.atkType === 'throw') {
+        BOSS.atkT += dt;
+        if (BOSS.atkT < 0.65) {
+          ig.rArm.rotation.x = -2.2 * (BOSS.atkT / 0.65);
+          if (!BOSS.telegraphMesh && state.group) {
+            BOSS.telegraphMesh = new THREE.Mesh(
+              new THREE.RingGeometry(0.6, 2.4, 20),
+              new THREE.MeshBasicMaterial({ color: 0x3bc8ff, transparent: true, opacity: 0.7, side: THREE.DoubleSide })
+            );
+            BOSS.telegraphMesh.rotation.x = -Math.PI / 2;
+            BOSS.telegraphMesh.position.set(BOSS.atkTarget.x, 0.08, BOSS.atkTarget.z);
+            state.group.add(BOSS.telegraphMesh);
+          }
+        } else {
+          ig.rArm.rotation.x = 0.8;
+          if (!BOSS.atkDone) {
+            BOSS.atkDone = true;
+            if (BOSS.telegraphMesh && BOSS.telegraphMesh.parent) { BOSS.telegraphMesh.parent.remove(BOSS.telegraphMesh); BOSS.telegraphMesh = null; }
+            spawnTelegraphedIceBlock(BOSS.atkTarget.x, BOSS.atkTarget.z);
+            sendNyBoss({ act: 'ice_throw', tx: +BOSS.atkTarget.x.toFixed(2), tz: +BOSS.atkTarget.z.toFixed(2) });
+          }
+          if (BOSS.atkT > 1.1) { ig.rArm.rotation.x = 0; BOSS.atkType = null; BOSS.atkCd = 2.4; }
+        }
+      } else if (BOSS.atkType === 'stomp') {
+        BOSS.atkT += dt;
+        if (BOSS.atkT < 0.55) {
+          const p = BOSS.atkT / 0.55;
+          ig.lArm.rotation.x = -2.0 * p; ig.rArm.rotation.x = -2.0 * p;
+        } else {
+          ig.lArm.rotation.x = 0.65; ig.rArm.rotation.x = 0.65;
+          if (!BOSS.atkDone) {
+            BOSS.atkDone = true;
+            spawnIcePatch(ig.x, ig.z);
+            sendNyBoss({ act: 'stomp', x: +ig.x.toFixed(2), z: +ig.z.toFixed(2) });
+            if (Math.hypot(G.x - ig.x, G.z - ig.z) < 7.5 && G.y < 3.0) {
+              const ang = Math.atan2(G.x - ig.x, G.z - ig.z);
+              hurtPlayerFromBoss(22, Math.sin(ang) * 11, Math.cos(ang) * 11, 'Stomped by ICE GOLEM!');
+            }
+          }
+          if (BOSS.atkT > 1.2) { ig.lArm.rotation.x = 0; ig.rArm.rotation.x = 0; BOSS.atkType = null; BOSS.atkCd = 2.8; }
+        }
+      } else if (BOSS.atkType === 'summon') {
+        BOSS.atkT += dt;
+        ig.lArm.rotation.x = -2.2; ig.rArm.rotation.x = -2.2;
+        if (!BOSS.atkDone && BOSS.atkT > 0.5) {
+          BOSS.atkDone = true;
+          const list = [];
+          for (let k = 0; k < 3; k++) {
+            const a = (k / 3) * Math.PI * 2 + Math.random();
+            list.push({
+              id: ++BOSS.nextSnowmanId,
+              x: Math.max(-14, Math.min(18, ig.x + Math.cos(a) * 5.2)),
+              z: Math.max(4.5, Math.min(22, ig.z + Math.sin(a) * 5.2)),
+              hat: k === 0
+            });
+          }
+          spawnSnowmanWave(list, true);
+        }
+        if (BOSS.atkT > 1.1) { ig.lArm.rotation.x = 0; ig.rArm.rotation.x = 0; BOSS.atkType = null; BOSS.atkCd = 2.8; }
+      }
+
+      // Periodic co-op state sync from host
+      BOSS.syncT += dt;
+      if (BOSS.syncT >= 0.28) {
+        BOSS.syncT = 0;
+        sendNyBoss({ act: 'state', x: +ig.x.toFixed(2), z: +ig.z.toFixed(2), yaw: +ig.mesh.rotation.y.toFixed(2), hp: BOSS.hp });
+      }
+    }
+
+    ig.mesh.position.set(ig.x + (BOSS.hackStunT > 0 ? Math.sin(t * 36) * 0.12 : 0), BOSS.hitFlash > 0 ? Math.sin(BOSS.hitFlash * 45) * 0.18 : 0, ig.z);
+  }
+
+  // Co-op packet handler for Ice Golem Boss Fight (same arena!)
+  if (Coop && Coop.onPacketType) {
+    Coop.onPacketType('ny_boss', (m) => {
+      if (!state.active || !m) return;
+      if (Coop.sameArena && m.id) { const r = Coop.remotes && Coop.remotes.get(m.id); if (r && !Coop.sameArena(r)) return; }
+      if (m.act === 'start') {
+        if (BOSS.phase !== 'fighting') startGolemFight(false);
+      } else if (m.act === 'reset') {
+        resetGolemFight(false);
+      } else if (m.act === 'hit') {
+        if (isBossHost() && BOSS.phase === 'fighting') {
+          applyGolemDamage(Number(m.amt) || 10, m.by || 'Friend', { tag: m.tag, color: m.color, crit: !!m.crit }, true);
+        }
+      } else if (m.act === 'dmg') {
+        if (BOSS.phase === 'fighting' && state.iceGolem) {
+          BOSS.hp = Math.max(0, Math.min(BOSS.hp, Number(m.hp)));
+          BOSS.hitFlash = 0.24;
+          state.iceGolem.wobble = 1.0;
+          refreshBossHud();
+          spawnBossDmgPop(state.iceGolem.x, 6.2, state.iceGolem.z, m.tag || ('-' + (m.amt || 10) + ' 🧊'), m.color || '#9be8ff', !!m.crit);
+          if (BOSS.hp <= 0) triggerGolemMelt(m.by || 'Friend', false);
+        }
+      } else if (m.act === 'state') {
+        if (!isBossHost() && BOSS.phase === 'fighting' && state.iceGolem) {
+          state.iceGolem.x = Number(m.x) || state.iceGolem.x;
+          state.iceGolem.z = Number(m.z) || state.iceGolem.z;
+          state.iceGolem.mesh.rotation.y = Number(m.yaw) || 0;
+          if (typeof m.hp === 'number') { BOSS.hp = Math.max(0, Math.min(BOSS.hp, m.hp)); refreshBossHud(); }
+        }
+      } else if (m.act === 'ice_throw') {
+        if (BOSS.phase === 'fighting') spawnTelegraphedIceBlock(Number(m.tx) || 0, Number(m.tz) || 10);
+      } else if (m.act === 'stomp') {
+        if (BOSS.phase === 'fighting') spawnIcePatch(Number(m.x) || 10, Number(m.z) || 10);
+      } else if (m.act === 'wave' && Array.isArray(m.list)) {
+        if (BOSS.phase === 'fighting') spawnSnowmanWave(m.list, false);
+      } else if (m.act === 'sm_hit') {
+        if (isBossHost()) {
+          const sm = state.snowmen.find(s => s.id === m.sid);
+          if (sm && sm.alive) requestSnowmanDamage(sm, Number(m.dmg) || 1);
+        }
+      } else if (m.act === 'sm_die') {
+        const sm = state.snowmen.find(s => s.id === m.sid);
+        if (sm && sm.alive) killSnowman(sm, false);
+      } else if (m.act === 'hack_stun') {
+        if (BOSS.phase === 'fighting') hackStunGolem(Number(m.dur) || 3.0, 0, m.by || 'Wither', false);
+      } else if (m.act === 'win') {
+        if (BOSS.phase === 'fighting') triggerGolemMelt(m.by || 'Friend', false);
+      }
+    });
+  }
+
+  return { state, build, unmount, update, updateCamera, renderHudActions, openGift, throwSnowball, toggleNewYearSkin, applyLocalSnowSplat, startScene, skipScene, sceneInfo, scene: SC, boss: BOSS, startGolemFight, resetGolemFight, playerMeleeGolem, requestBossDamage, hackStunGolem, spawnIcePatch };
 }

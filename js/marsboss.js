@@ -47,6 +47,13 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     sootLevel: 0,
     hitFlash: 0,
     staggerT: 0,
+    coreExposedT: 0,
+    hackStunT: 0,
+    coreRing: null,
+    chestL: null,
+    chestR: null,
+    hitMaterials: [],
+    seenProj: new WeakSet(),
     gptAssist: false,
     gptTimer: 0,
     // Full-force throw flight state
@@ -130,12 +137,46 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
   transition:opacity .25s ease;max-width:86vw;
 }
 #marsBossBanner.hidden{display:none!important;}
+#mbStatusPill{
+  margin-top:2px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:900;
+  letter-spacing:.4px;color:#1a0d00;background:linear-gradient(90deg,#ffae34,#ffe866);
+  border:2px solid #fff3b0;box-shadow:0 0 14px rgba(255,174,52,.85);
+  animation:mbCorePulse .65s ease-in-out infinite alternate;
+}
+#mbStatusPill.hacked{
+  color:#041f0b;background:linear-gradient(90deg,#39ff5a,#9affaa);
+  border-color:#d8ffe0;box-shadow:0 0 14px rgba(57,255,90,.85);
+}
+#mbStatusPill.hidden{display:none!important;}
+@keyframes mbCorePulse{from{transform:scale(1);}to{transform:scale(1.07);}}
 #marsBossActions{
   position:fixed;left:14px;bottom:14px;z-index:28;
-  display:flex;flex-wrap:wrap;gap:8px;max-width:62vw;
+  display:flex;flex-wrap:wrap;gap:8px;max-width:56vw;
 }
 #marsBossActions.hidden{display:none!important;}
-#marsBossActions.in-touch{bottom:150px;left:12px;}
+#marsBossActions.in-touch{bottom:164px;left:12px;}
+#btnMarsBossAttack{
+  position:fixed;right:calc(env(safe-area-inset-right) + 18px);
+  bottom:calc(env(safe-area-inset-bottom) + 162px);z-index:32;
+  min-width:104px;height:54px;padding:0 16px;border-radius:16px;
+  border:3px solid #ffe08a;font-size:15px;font-weight:900;color:#fff;cursor:pointer;
+  background:linear-gradient(135deg,#e02446,#ff6a1a);
+  box-shadow:0 0 18px rgba(255,106,26,.7),0 5px 16px rgba(0,0,0,.45);
+  display:flex;align-items:center;justify-content:center;gap:6px;user-select:none;
+  touch-action:manipulation;animation:mbAtkGlow 1.1s ease-in-out infinite alternate;
+}
+#btnMarsBossAttack:active{transform:scale(.93);}
+#btnMarsBossAttack.hidden{display:none!important;}
+@keyframes mbAtkGlow{
+  from{box-shadow:0 0 12px rgba(255,106,26,.65),0 5px 14px rgba(0,0,0,.42);}
+  to{box-shadow:0 0 24px rgba(255,216,77,.95),0 5px 18px rgba(0,0,0,.5);}
+}
+@media (max-height:460px){
+  #marsBossHud{top:38px;width:min(280px,56vw);}
+  #marsBossActions.in-touch{bottom:154px;left:10px;}
+  #btnMarsBossAttack{right:calc(env(safe-area-inset-right) + 14px);bottom:calc(env(safe-area-inset-bottom) + 148px);height:48px;min-width:96px;font-size:14px;}
+  #marsBossBanner{bottom:64px;font-size:12px;padding:6px 12px;}
+}
 .mba-btn{
   border:2px solid rgba(255,255,255,.28);border-radius:12px;
   padding:9px 13px;font-size:12px;font-weight:900;color:#fff;cursor:pointer;
@@ -149,10 +190,11 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
 .mba-btn.explode{background:linear-gradient(135deg,#2bb83a,#a6ff35);color:#0c2208;border-color:#e5ff9c;}
 .mba-btn.hidden{display:none!important;}
 .mb-dmg-pop{
-  position:fixed;z-index:33;pointer-events:none;font-weight:900;font-size:16px;
-  color:#ffe45c;text-shadow:0 2px 6px rgba(0,0,0,.85);
-  animation:mbPop .75s ease-out forwards;
+  position:fixed;z-index:33;pointer-events:none;font-weight:900;font-size:17px;
+  color:#ffe45c;text-shadow:0 2px 6px rgba(0,0,0,.9);white-space:nowrap;
+  animation:mbPop .85s ease-out forwards;
 }
+.mb-dmg-pop.crit{font-size:21px;text-shadow:0 0 12px rgba(255,150,0,.95),0 2px 6px #000;}
 @keyframes mbPop{
   0%{opacity:1;transform:translate(-50%,-50%) scale(.9);}
   100%{opacity:0;transform:translate(-50%,-150%) scale(1.25);}
@@ -201,9 +243,11 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
         <div class="mb-bar-head"><span id="mbPlayerLbl">❤️ YOUR HP</span><span id="mbPlayerHpTxt">100 / 100</span></div>
         <div class="mb-bar-track"><div class="mb-bar-fill player" id="mbPlayerHpFill"></div></div>
       </div>
+      <div id="mbStatusPill" class="hidden">🔶 CORE EXPOSED! 2× DMG!</div>
     `;
     document.body.appendChild(hudEl);
   }
+  const statusPill = hudEl.querySelector('#mbStatusPill');
   const bossHpTxt = hudEl.querySelector('#mbBossHpTxt');
   const bossHpFill = hudEl.querySelector('#mbBossHpFill');
   const playerBarWrap = hudEl.querySelector('#mbPlayerBarWrap');
@@ -232,14 +276,21 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     actEl.className = 'hidden';
     actEl.innerHTML = `
       <button class="mba-btn" id="btnMarsBossFight">⚔️ FIGHT MONSTER</button>
-      <button class="mba-btn atk hidden" id="btnMarsBossAttack">⚔️ ATTACK</button>
       <button class="mba-btn explode hidden" id="btnMarsBossExplode">💥 EXPLODE</button>
       <button class="mba-btn gpt hidden" id="btnMarsBossGpt">🤖 CALL GPT</button>
     `;
     document.body.appendChild(actEl);
   }
+  let btnAttack = document.getElementById('btnMarsBossAttack');
+  if (!btnAttack) {
+    btnAttack = document.createElement('button');
+    btnAttack.id = 'btnMarsBossAttack';
+    btnAttack.type = 'button';
+    btnAttack.className = 'hidden';
+    btnAttack.textContent = '⚔️ ATTACK';
+    document.body.appendChild(btnAttack);
+  }
   const btnFight = actEl.querySelector('#btnMarsBossFight');
-  const btnAttack = actEl.querySelector('#btnMarsBossAttack');
   const btnExplode = actEl.querySelector('#btnMarsBossExplode');
   const btnGpt = actEl.querySelector('#btnMarsBossGpt');
 
@@ -289,11 +340,11 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
       if (M.updateHud) M.updateHud();
     } catch (e) {}
   }
-  function spawnDmgPop(worldX, worldY, worldZ, text, color = '#ffe45c') {
+  function spawnDmgPop(worldX, worldY, worldZ, text, color = '#ffe45c', crit = false) {
     const v = new THREE.Vector3(worldX, worldY, worldZ).project(camera);
     if (v.z > 1) return;
     const el = document.createElement('div');
-    el.className = 'mb-dmg-pop';
+    el.className = crit ? 'mb-dmg-pop crit' : 'mb-dmg-pop';
     el.textContent = text;
     el.style.color = color;
     el.style.left = Math.round((v.x * 0.5 + 0.5) * window.innerWidth) + 'px';
@@ -339,6 +390,7 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     const rockDark  = mat(0x6e270e);
     const rockLight = mat(0xd46934);
     const rockCrag  = mat(0x8f3615);
+    st.hitMaterials = [rockMain, rockDark, rockLight, rockCrag];
     const crystalMat = new THREE.MeshBasicMaterial({ color: 0xffb81c });
     const crystalInner = new THREE.MeshBasicMaterial({ color: 0xffe85c });
     const goldHead  = new THREE.MeshBasicMaterial({ color: 0xffe84d });
@@ -480,8 +532,8 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
 
     // Wave 1: Colossal layered chest & back boulders framing the glowing 🔶 diamond crystal!
     addPart(boss, 0, 5.45, -1.05, 4.9, 3.6, 2.1, rockDark, 0.06, 0, 0, 1);                      // Massive stone back
-    addPart(boss, -1.85, 5.55, 0.55, 2.15, 2.85, 1.95, rockMain, 0, 0.16, 0.08, 1);             // Left chest plate
-    addPart(boss,  1.85, 5.55, 0.55, 2.15, 2.85, 1.95, rockMain, 0, -0.16, -0.08, 1);           // Right chest plate
+    st.chestL = addPart(boss, -1.85, 5.55, 0.55, 2.15, 2.85, 1.95, rockMain, 0, 0.16, 0.08, 1); // Left chest plate
+    st.chestR = addPart(boss,  1.85, 5.55, 0.55, 2.15, 2.85, 1.95, rockMain, 0, -0.16, -0.08, 1); // Right chest plate
     addPart(boss, 0, 4.25, 0.95, 2.8, 1.15, 1.55, rockCrag, -0.08, 0, 0, 1);                    // Lower belly boulder
     addPart(boss, -1.25, 6.95, 0.72, 1.85, 1.1, 1.55, rockLight, 0.12, 0.18, 0.12, 1);          // Left collarbone crag
     addPart(boss,  1.25, 6.95, 0.72, 1.85, 1.1, 1.55, rockLight, 0.12, -0.18, -0.12, 1);        // Right collarbone crag
@@ -494,6 +546,14 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     st.coreCrystal.scale.set(0.92, 1.45, 0.85);
     st.coreCrystal.position.set(0, 5.65, 0.82);
     boss.add(st.coreCrystal);
+    // Glowing weak-spot target ring around the orange crystal core (visible when exposed after a slam!)
+    st.coreRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.65, 0.16, 8, 24),
+      new THREE.MeshBasicMaterial({ color: 0xffd84d, transparent: true, opacity: 0.92 })
+    );
+    st.coreRing.position.set(0, 5.65, 1.25);
+    st.coreRing.visible = false;
+    boss.add(st.coreRing);
     // Glowing golden-orange energy cracks/seams between chest plates
     const seam1 = new THREE.Mesh(BOX_GEO, goldCrack);
     seam1.scale.set(2.8, 0.22, 1.7);
@@ -661,6 +721,10 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     st.phase = 'idle';
     st.throwActive = false;
     st.getupActive = false;
+    st.coreExposedT = 0;
+    st.hackStunT = 0;
+    if (st.coreRing) st.coreRing.visible = false;
+    if (statusPill) statusPill.classList.add('hidden');
     st.gptAssist = false;
     st.creeperChargeT = 0;
     st.creeperReformT = 0;
@@ -672,6 +736,7 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     if (pm) { pm.visible = true; pm.rotation.set(0, 0, 0); pm.position.y = 0; }
     hudEl.classList.add('hidden');
     actEl.classList.add('hidden');
+    btnAttack.classList.add('hidden');
     bannerEl.classList.add('hidden');
     csEl.classList.add('hidden');
     csTitleEl.classList.remove('show');
@@ -755,6 +820,10 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     st.gptAssist = false;
     st.throwActive = false;
     st.getupActive = false;
+    st.coreExposedT = 0;
+    st.hackStunT = 0;
+    if (st.coreRing) st.coreRing.visible = false;
+    if (statusPill) statusPill.classList.add('hidden');
     if (st.pileGroup) st.pileGroup.visible = true;
     if (st.cutsceneCrystal) st.cutsceneCrystal.visible = false;
     if (st.cutsceneBeam) st.cutsceneBeam.visible = false;
@@ -794,7 +863,7 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     st.phase = 'fighting';
     st.phaseT = 0;
     st.atkCooldown = 1.6;
-    showBanner('🔶 MONSTER AWAKENED! FIGHT!', 2.4);
+    showBanner('⚔️ ATTACK + your power! Hit the glowing core!', 4.5);
     try { M.AudioSys && M.AudioSys.sfx('boom'); } catch (e) {}
   }
 
@@ -819,6 +888,10 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     st.gptAssist = false;
     st.throwActive = false;
     st.getupActive = false;
+    st.coreExposedT = 0;
+    st.hackStunT = 0;
+    if (st.coreRing) st.coreRing.visible = false;
+    if (statusPill) statusPill.classList.add('hidden');
     st.creeperChargeT = 0;
     st.creeperReformT = 0;
     if (st.craterGroup) st.craterGroup.visible = false;
@@ -850,15 +923,42 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     if (send) broadcast({ act: 'start' });
   }
 
-  function damageBoss(amt, attackerName = myName(), send = true) {
+  function exposeCore(dur = 4.5, send = true) {
     if (!st.active || st.phase !== 'fighting') return;
-    st.hp = Math.max(0, st.hp - amt);
-    st.hitFlash = 0.22;
+    st.coreExposedT = Math.max(st.coreExposedT, dur);
+    if (st.coreRing) st.coreRing.visible = true;
+    showBanner('🔶 GLOWING CORE EXPOSED! 2× DAMAGE!', 2.5);
+    if (M.spawnBurst) M.spawnBurst(st.x, st.y + 5.65, st.z, 0xffae34, 24, 8);
+    if (send) broadcast({ act: 'core_expose', dur });
+  }
+
+  function hackStunBoss(dur = 3.2, dmg = 26, attackerName = myName(), send = true) {
+    if (!st.active || st.phase !== 'fighting') return;
+    st.hackStunT = Math.max(st.hackStunT, dur);
+    st.atkType = null;
+    if (st.shockRing) st.shockRing.visible = false;
+    if (st.shockPillar) st.shockPillar.visible = false;
+    if (M.spawnBurst) M.spawnBurst(st.x, st.y + 5.5, st.z, 0x39ff5a, 30, 9);
+    showBanner('💻 WITHER HACK! MONSTER FROZEN!', 2.4);
+    if (send) broadcast({ act: 'hack_stun', dur, by: attackerName });
+    if (dmg > 0) damageBoss(dmg, attackerName, send, { tag: '💻 HACK!', color: '#39ff5a', burstCol: 0x39ff5a });
+  }
+
+  function damageBoss(amt, attackerName = myName(), send = true, opts = {}) {
+    if (!st.active || st.phase !== 'fighting') return;
+    const isCore = st.coreExposedT > 0 && !opts.noCoreMult;
+    const finalAmt = Math.round(amt * (isCore ? 2 : 1));
+    st.hp = Math.max(0, st.hp - finalAmt);
+    st.hitFlash = 0.24;
     refreshBars();
-    spawnDmgPop(st.x, st.y + 9.2, st.z, '-' + amt + ' 🪨', '#ffe45c');
-    if (M.spawnBurst) M.spawnBurst(st.x, st.y + 5.5, st.z, 0xffc83d, 16, 7);
-    try { M.AudioSys && M.AudioSys.sfx('hit'); } catch (e) {}
-    if (send) broadcast({ act: 'dmg', amt, hp: st.hp, by: attackerName });
+    const label = isCore
+      ? `🔶 CORE 2×! -${finalAmt}`
+      : (opts.tag ? `${opts.tag} -${finalAmt}` : `-${finalAmt} 🪨`);
+    const col = isCore ? '#ffae34' : (opts.color || '#ffe45c');
+    spawnDmgPop(st.x, st.y + 9.2, st.z, label, col, isCore || !!opts.crit);
+    if (M.spawnBurst) M.spawnBurst(st.x, st.y + 5.5, st.z, isCore ? 0xffae34 : (opts.burstCol || 0xffc83d), isCore ? 26 : 16, isCore ? 9 : 7);
+    try { M.AudioSys && M.AudioSys.sfx(isCore ? 'checkpoint' : 'hit'); } catch (e) {}
+    if (send) broadcast({ act: 'dmg', amt: finalAmt, hp: st.hp, by: attackerName, tag: label, color: col, crit: isCore });
     if (st.hp <= 0) {
       triggerVictory(attackerName, send);
     }
@@ -1045,13 +1145,14 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     try { M.AudioSys && M.AudioSys.sfx('boom'); } catch (e) {}
 
     // Mota is STRONG: only small damage + small blackened dirty soot patch!
-    const dmg = 12;
+    const isCore = st.coreExposedT > 0;
+    const dmg = isCore ? 24 : 12;
     st.hp = Math.max(0, st.hp - dmg);
-    st.hitFlash = 0.16;
+    st.hitFlash = 0.22;
     addSootPatch();
     refreshBars();
-    spawnDmgPop(st.x, st.y + 8.8, st.z, '-' + dmg + ' (just dirty!)', '#a6ff5c');
-    showBanner('💥 KABOOM! MONSTER is so strong — only got a little dirty! (-12)', 3.2);
+    spawnDmgPop(st.x, st.y + 8.8, st.z, (isCore ? '🔶 CORE 2×! -' : '-') + dmg + ' (just dirty!)', isCore ? '#ffae34' : '#a6ff5c', isCore);
+    showBanner('💥 KABOOM! MONSTER is so strong — only got a little dirty! (-' + dmg + ')', 3.2);
 
     // Creeper temporarily poofs & reforms safely nearby (NO Wasted!)
     const pm = M.playerMesh && M.playerMesh();
@@ -1144,18 +1245,27 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
   function playerAttackBoss() {
     if (!st.active || st.phase !== 'fighting' || st.playerAtkCd > 0 || st.getupActive) return;
     const dist = Math.hypot(G.x - st.x, G.z - st.z);
-    if (dist > 24) {
+    if (dist > 26) {
       M.toast && M.toast('Move closer to attack MONSTER!');
       return;
     }
-    st.playerAtkCd = 0.65;
+    st.playerAtkCd = 0.6;
     G.facing = Math.atan2(st.x - G.x, st.z - G.z);
     const ch = myChar();
-    const dmg = (ch === 'Wither Skeleton' || ch === 'Herobrine') ? 22 : 14;
+    let dmg = 14, opts = {};
+    if (ch === 'Zombie Pigman') {
+      dmg = 24;
+      opts = { tag: '🗡️ GOLD SLASH!', color: '#ffd84d', burstCol: 0xffd84d, crit: true };
+    } else if (ch === 'Wither Skeleton' || ch === 'Herobrine') {
+      dmg = 22;
+      opts = { tag: ch === 'Herobrine' ? '⚡ STRIKE!' : '🖤 STRIKE!', color: '#ffe45c' };
+    } else if (ch === 'Zombie') {
+      dmg = 16;
+    }
     if (dist > 6.5 && marsBot && marsBot.playerThrowRock) {
       marsBot.playerThrowRock();
     }
-    damageBoss(dmg, myName(), true);
+    damageBoss(dmg, myName(), true, opts);
   }
 
   function toggleGptAssist(forceOn = null, send = true) {
@@ -1174,7 +1284,13 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
   /* BUTTONS & CO-OP PACKET HANDLER                                      */
   /* ------------------------------------------------------------------ */
   btnFight.onclick = (e) => { e.stopPropagation(); startFight(true); };
+  btnAttack.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); playerAttackBoss(); };
   btnAttack.onclick = (e) => { e.stopPropagation(); playerAttackBoss(); };
+  window.addEventListener('keydown', (e) => {
+    if (!st.active || st.phase !== 'fighting' || G.state !== 'playing') return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+    if (e.code === 'KeyF') playerAttackBoss();
+  });
   btnExplode.onclick = (e) => { e.stopPropagation(); creeperExplode(true); };
   btnGpt.onclick = (e) => { e.stopPropagation(); toggleGptAssist(null, true); };
   csEl.onclick = () => finishCutscene();
@@ -1183,16 +1299,21 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
   if (Coop && Coop.onPacketType) {
     Coop.onPacketType('mars_boss', (m) => {
       if (!st.active || !m) return;
+      if (Coop.sameArena && m.id) { const r = Coop.remotes && Coop.remotes.get(m.id); if (r && !Coop.sameArena(r)) return; }
       if (m.act === 'start') {
         if (st.phase === 'idle') startFight(false);
       } else if (m.act === 'dmg') {
         if (st.phase === 'fighting') {
           st.hp = Math.max(0, Math.min(st.hp, Number(m.hp)));
-          st.hitFlash = 0.2;
+          st.hitFlash = 0.24;
           refreshBars();
-          spawnDmgPop(st.x, st.y + 9.2, st.z, '-' + (m.amt || 14) + ' 🪨', '#ffe45c');
+          spawnDmgPop(st.x, st.y + 9.2, st.z, m.tag || ('-' + (m.amt || 14) + ' 🪨'), m.color || '#ffe45c', !!m.crit);
           if (st.hp <= 0) triggerVictory(m.by || 'Partner', false);
         }
+      } else if (m.act === 'core_expose') {
+        if (st.phase === 'fighting') exposeCore(Number(m.dur) || 4.5, false);
+      } else if (m.act === 'hack_stun') {
+        if (st.phase === 'fighting') hackStunBoss(Number(m.dur) || 3.2, 0, m.by || 'Wither', false);
       } else if (m.act === 'creeper_boom') {
         if (st.phase === 'fighting') {
           spawnCartoonBlast(Number(m.x) || st.x, Number(m.y) || 2.6, Number(m.z) || st.z);
@@ -1282,6 +1403,127 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     }
   }
 
+
+  /* ------------------------------------------------------------------ */
+  /* CHARACTER ABILITIES vs MARS ROCK MONSTER                            */
+  /* ------------------------------------------------------------------ */
+  const abPrev = {
+    explode: null,
+    lastHackMs: 0,
+    sizeMode: 0,
+    wasOnGround: true,
+    prevX: 0,
+    prevZ: 0,
+    hasPrev: false,
+    lastSlamMs: 0,
+    lastTpMs: 0,
+    lastSuperMs: 0,
+    lastBottleMs: 0
+  };
+
+  function checkPlayerAbilities() {
+    if (st.phase !== 'fighting' || st.getupActive) return;
+    const ch = myChar();
+    const nowMs = performance.now();
+    const dist = Math.hypot(G.x - st.x, G.z - st.z);
+
+    // 1. Ghast FIREBALL & Skeleton ARROW from W.projectiles
+    for (const pr of (W.projectiles || [])) {
+      if (!pr || !pr.mesh || st.seenProj.has(pr)) continue;
+      const p = pr.mesh.position;
+      if (Math.hypot(p.x - st.x, p.z - st.z) < 5.6 && p.y > -0.5 && p.y < 10.5) {
+        st.seenProj.add(pr);
+        pr.life = 0;
+        if (pr.kind === 'fire') {
+          damageBoss(22, myName(), true, { tag: '🔥 FIREBALL!', color: '#ff7b29', burstCol: 0xff6611 });
+        } else {
+          damageBoss(18, myName(), true, { tag: '🏹 ARROW!', color: '#8ef8ff', burstCol: 0x8ef8ff });
+        }
+      }
+    }
+    for (const s of (ctx && ctx.arrows ? ctx.arrows : [])) {
+      if (!s || !s.mesh || s.mine === false || st.seenProj.has(s)) continue;
+      const p = s.mesh.position;
+      if (Math.hypot(p.x - st.x, p.z - st.z) < 5.6 && p.y > -0.5 && p.y < 10.5) {
+        st.seenProj.add(s);
+        s.life = 0;
+        damageBoss(18, myName(), true, { tag: '🏹 ARROW!', color: '#8ef8ff', burstCol: 0x8ef8ff });
+      }
+    }
+
+    // 2. Creeper EXPLODE via normal game.js ability (in addition to the EXPLODE button!)
+    if (G.explode && G.explode !== abPrev.explode) {
+      abPrev.explode = G.explode;
+      if (dist < 18) {
+        const bx = (G.x + st.x) * 0.5, bz = (G.z + st.z) * 0.5;
+        spawnCartoonBlast(bx, 2.6, bz);
+        addSootPatch();
+        const isCore = st.coreExposedT > 0;
+        const dmg = isCore ? 24 : 12;
+        st.hp = Math.max(0, st.hp - dmg);
+        st.hitFlash = 0.22;
+        refreshBars();
+        spawnDmgPop(st.x, st.y + 8.8, st.z, (isCore ? '🔶 CORE 2×! -' : '-') + dmg + ' (just dirty!)', isCore ? '#ffae34' : '#a6ff5c', isCore);
+        showBanner('💥 KABOOM! MONSTER only got a little dirty! (-' + dmg + ')', 2.8);
+        broadcast({ act: 'creeper_boom', x: bx, y: 2.6, z: bz, hp: st.hp, amt: dmg, by: myName() });
+        if (st.hp <= 0) triggerVictory(myName(), true);
+      }
+    }
+    if (!G.explode) abPrev.explode = null;
+
+    // 3. Wither Skeleton (or Herobrine) HACK -> freezes/stuns Mota + deals damage!
+    if (G.hackTimer > 5.3 && nowMs - abPrev.lastHackMs > 2800 && dist < 28) {
+      abPrev.lastHackMs = nowMs;
+      hackStunBoss(3.2, 26, myName(), true);
+    }
+
+    // 4. Slime (or Herobrine) SIZE -> BIG slam when growing BIG or landing while BIG near boss!
+    const sz = G.sizeMode || 0;
+    if (sz === 1 && abPrev.sizeMode !== 1 && dist < 16 && nowMs - abPrev.lastSlamMs > 1200) {
+      abPrev.lastSlamMs = nowMs;
+      G.shake = 0.45;
+      damageBoss(24, myName(), true, { tag: '🟢 BIG SLAM!', color: '#74ff58', burstCol: 0x55ee44 });
+    } else if (sz === 1 && !abPrev.wasOnGround && G.onGround && dist < 15 && nowMs - abPrev.lastSlamMs > 1200) {
+      abPrev.lastSlamMs = nowMs;
+      G.shake = 0.45;
+      damageBoss(24, myName(), true, { tag: '🟢 BIG SLAM!', color: '#74ff58', burstCol: 0x55ee44 });
+    }
+    abPrev.sizeMode = sz;
+    abPrev.wasOnGround = !!G.onGround;
+
+    // 5. Enderman (or Herobrine) TELEPORT -> teleport-strike when jumping near/behind boss!
+    if (abPrev.hasPrev && (ch === 'Enderman' || ch === 'Herobrine')) {
+      const jumpD = Math.hypot(G.x - abPrev.prevX, G.z - abPrev.prevZ);
+      if (jumpD > 3.5 && dist < 16 && nowMs - abPrev.lastTpMs > 1200) {
+        abPrev.lastTpMs = nowMs;
+        const toPx = G.x - st.x, toPz = G.z - st.z;
+        const dot = toPx * Math.sin(st.facing) + toPz * Math.cos(st.facing);
+        const behind = dot < 0;
+        damageBoss(behind ? 28 : 24, myName(), true, {
+          tag: behind ? '🟣 BACKSTAB TP!' : '🟣 TP STRIKE!',
+          color: '#e08cff',
+          burstCol: 0xd85aff,
+          crit: behind
+        });
+      }
+    }
+    abPrev.prevX = G.x;
+    abPrev.prevZ = G.z;
+    abPrev.hasPrev = true;
+
+    // 6. Herobrine Super Jump / Lightning near boss
+    if (ch === 'Herobrine' && G.vy > 19 && dist < 16 && nowMs - abPrev.lastSuperMs > 2000) {
+      abPrev.lastSuperMs = nowMs;
+      damageBoss(26, myName(), true, { tag: '⚡ LIGHTNING!', color: '#ffffff', burstCol: 0xfff3a0 });
+    }
+
+    // 7. Zombie Bottle Flip hit near boss
+    if (M.Flip && M.Flip.active && M.Flip.t > 0.25 && dist < 16 && nowMs - abPrev.lastBottleMs > 2200) {
+      abPrev.lastBottleMs = nowMs;
+      damageBoss(18, myName(), true, { tag: '🍾 BOTTLE HIT!', color: '#7ee6ff', burstCol: 0x55ddff });
+    }
+  }
+
   function update(dt) {
     if (!st.active || G.state !== 'playing') {
       hudEl.classList.add('hidden');
@@ -1332,7 +1574,7 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     const nowSec = performance.now() / 1000;
     const isTouch = !document.getElementById('touch')?.classList.contains('hidden');
     const distToBoss = Math.hypot(G.x - st.x, G.z - st.z);
-    const inFightZone = G.y >= -1.2 && distToBoss < 34;
+    const inFightZone = G.y >= -1.2 && distToBoss < 46;
 
     // UI visibility
     const inCutscene = st.phase === 'cutscene';
@@ -1607,11 +1849,57 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
         sh.mesh.rotation.x += dt * 1.1;
         sh.mesh.rotation.y += dt * 0.9;
       }
+      checkPlayerAbilities();
+
+      // Glowing weak-spot core exposed window & Hack stun timers
+      if (st.coreExposedT > 0) st.coreExposedT = Math.max(0, st.coreExposedT - dt);
+      if (st.hackStunT > 0) st.hackStunT = Math.max(0, st.hackStunT - dt);
+      if (statusPill) {
+        if (st.coreExposedT > 0) {
+          statusPill.textContent = `🔶 CORE EXPOSED! 2× DMG! (${st.coreExposedT.toFixed(1)}s)`;
+          statusPill.className = '';
+        } else if (st.hackStunT > 0) {
+          statusPill.textContent = `💻 HACKED & FROZEN! (${st.hackStunT.toFixed(1)}s)`;
+          statusPill.className = 'hacked';
+        } else {
+          statusPill.className = 'hidden';
+        }
+      }
+      const coreOpen = st.coreExposedT > 0;
+      if (st.chestL) st.chestL.position.x = coreOpen ? -2.38 : -1.85;
+      if (st.chestR) st.chestR.position.x = coreOpen ?  2.38 :  1.85;
+      if (st.coreCrystal) {
+        const cs = coreOpen ? (1.38 + Math.sin(nowSec * 14) * 0.16) : 1.0;
+        st.coreCrystal.scale.set(0.92 * cs, 1.45 * cs, 0.85 * cs);
+      }
+      if (st.coreRing) {
+        st.coreRing.visible = coreOpen;
+        if (coreOpen) {
+          st.coreRing.rotation.z += dt * 4.5;
+          const rs = 1.0 + Math.sin(nowSec * 12) * 0.14;
+          st.coreRing.scale.setScalar(rs);
+        }
+      }
+      if (st.coreLight) st.coreLight.intensity = coreOpen ? 5.2 : 2.6;
+
+      // Hit flash (real emissive flash!) & Wither Hack green stun tint
       if (st.hitFlash > 0) {
         st.hitFlash = Math.max(0, st.hitFlash - dt);
-        if (st.bossGroup) st.bossGroup.position.y = Math.sin(st.hitFlash * 45) * 0.2;
+        if (st.bossGroup) st.bossGroup.position.y = Math.sin(st.hitFlash * 45) * 0.22;
       } else if (st.bossGroup) {
         st.bossGroup.position.y = 0;
+      }
+      for (const m of st.hitMaterials) {
+        if (!m || !m.emissive) continue;
+        if (st.hitFlash > 0) {
+          const k = Math.min(1, st.hitFlash / 0.24);
+          m.emissive.setRGB(0.85 * k, 0.45 * k, 0.15 * k);
+        } else if (st.hackStunT > 0) {
+          const pulse = 0.28 + Math.sin(nowSec * 12) * 0.12;
+          m.emissive.setRGB(0.05, pulse, 0.12);
+        } else {
+          m.emissive.setRGB(0, 0, 0);
+        }
       }
 
       // Detect player/GPT thrown rocks hitting colossal Mota!
@@ -1691,8 +1979,11 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
         }
       }
 
-      // Boss AI movement & attacks
-      const target = pickTarget();
+      // Boss AI movement & attacks (paused while Wither HACK freezes it!)
+      const target = st.hackStunT > 0 ? null : pickTarget();
+      if (st.hackStunT > 0 && st.bossGroup) {
+        st.bossGroup.position.set(st.x + Math.sin(nowSec * 36) * 0.12, st.y, st.z);
+      }
       if (target) {
         const dx = target.x - st.x;
         const dz = target.z - st.z;
@@ -1778,7 +2069,9 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
             if (st.leftArm) st.leftArm.rotation.x = 0;
             if (st.rightArm) st.rightArm.rotation.x = 0;
             st.atkType = null;
-            st.atkCooldown = 2.1;
+            st.atkCooldown = 3.2;
+            // Ground slam shakes Mota's chest open — exposing the glowing orange crystal core for 2x damage!
+            exposeCore(4.5, !Coop || !Coop.active || Coop.isHost);
           }
         } else if (st.atkType === 'boulders') {
           st.atkT += dt;
@@ -1816,6 +2109,8 @@ export function createMarsBossSystem(M, Coop, ctx, marsBot) {
     resetBoss,
     damageBoss,
     damagePlayer,
+    exposeCore,
+    hackStunBoss,
     playerAttackBoss,
     creeperExplode,
     toggleGptAssist,
