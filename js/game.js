@@ -7072,19 +7072,91 @@ function bossUpdateVictory(dt) {
 
   if (tt >= 3.5) bossFinishVictory();
 }
+const LS_CROWN_ON = 'msp_crown_on';
+function isCrownEarned() {
+  try { return store.get('victoryCrown', false) === true || !!Boss.hasCrown || !!Boss.crown; } catch (e) { return !!Boss.hasCrown; }
+}
+function isCrownOn() {
+  try { return localStorage.getItem(LS_CROWN_ON) !== '0'; } catch (e) { return true; }
+}
+let crownToggleBtn = null;
+function ensureCrownToggleUI() {
+  if (crownToggleBtn) return;
+  if (!document.getElementById('msp-crown-toggle-style')) {
+    const st = document.createElement('style');
+    st.id = 'msp-crown-toggle-style';
+    st.textContent =
+      '#pkCrownBtn{position:fixed;z-index:26;top:calc(env(safe-area-inset-top) + 84px);right:calc(env(safe-area-inset-right) + 10px);' +
+      'padding:6px 10px;border-radius:12px;border:2px solid #ffd54f;background:linear-gradient(135deg,#8d5b00,#d99a00);' +
+      'color:#fff;font:900 12px system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.35);touch-action:manipulation;}' +
+      '#pkCrownBtn.hidden{display:none!important;}' +
+      '@media(max-height:460px){#pkCrownBtn{padding:4px 8px;font-size:11px;}}';
+    document.head.appendChild(st);
+  }
+  crownToggleBtn = document.createElement('button');
+  crownToggleBtn.id = 'pkCrownBtn';
+  crownToggleBtn.className = 'hidden';
+  crownToggleBtn.onclick = (e) => { e.stopPropagation(); toggleCrown(); };
+  document.body.appendChild(crownToggleBtn);
+}
+function updateCrownBtn() {
+  ensureCrownToggleUI();
+  const earned = isCrownEarned();
+  const show = earned && G.state === 'playing';
+  crownToggleBtn.classList.toggle('hidden', !show);
+  if (!show) return;
+  const on = isCrownOn();
+  crownToggleBtn.textContent = on ? '👑 CROWN: ON' : '👑 CROWN: OFF';
+  // Stack cleanly under #pkSantaBtn / #pkBossBtn / #nyScore if visible so zero overlap
+  const short = window.innerHeight <= 460;
+  let topPx = short ? 40 : 46;
+  const ids = ['pkBossBtn', 'pkSantaBtn', 'nyScore'];
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (el && !el.classList.contains('hidden')) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.right > window.innerWidth - 220) {
+        topPx = Math.max(topPx, Math.ceil(r.bottom + 6));
+      }
+    }
+  }
+  crownToggleBtn.style.top = topPx + 'px';
+}
+function setCrownOn(on) {
+  try { localStorage.setItem(LS_CROWN_ON, on ? '1' : '0'); } catch (e) {}
+  if (on && isCrownEarned()) {
+    const c = Boss.crown || makeVictoryCrown();
+    bossAttachCrown(c);
+  } else {
+    if (Boss.crown && Boss.crown.parent) Boss.crown.parent.remove(Boss.crown);
+    Boss.hasCrown = false;
+  }
+  updateCrownBtn();
+}
+function toggleCrown() {
+  if (!isCrownEarned()) return;
+  const next = !isCrownOn();
+  setCrownOn(next);
+  toast(next ? '👑 Crown ON!' : '👑 Crown OFF');
+}
 function bossAttachCrown(crown) {
   if (!player) return;
   if (Boss.crown && Boss.crown !== crown && Boss.crown.parent) Boss.crown.parent.remove(Boss.crown);
-  const hi = headInfo(player);
   if (crown.parent) crown.parent.remove(crown);
-  player.add(crown);
-  crown.position.set(hi.x, hi.top + 0.02, hi.z || 0);
-  crown.rotation.set(0, 0, 0);
-  crown.scale.setScalar(1);
   Boss.crown = crown;
-  Boss.hasCrown = true;
   // remember the Victory Crown so it is kept after reload / new run (js/saves.js)
   if (!window.__mspRemoteVictory) { try { store.set('victoryCrown', true); } catch (e) {} }
+  if (isCrownOn()) {
+    const hi = headInfo(player);
+    player.add(crown);
+    crown.position.set(hi.x, hi.top + 0.02, hi.z || 0);
+    crown.rotation.set(0, 0, 0);
+    crown.scale.setScalar(1);
+    Boss.hasCrown = true;
+  } else {
+    Boss.hasCrown = false;
+  }
+  updateCrownBtn();
 }
 function bossFinishVictory() {
   const v = Boss.victory;
@@ -7126,6 +7198,7 @@ function bossFinishVictory() {
 /* ---------- main boss frame ---------- */
 function bossFrame(dt, time) {
   bossEnsureUI();
+  updateCrownBtn();
   if (G.state === 'menu') {
     if (Boss.phase !== 'none' || Boss.root) { bossDespawn(true); }
     bossUpdateActions();
@@ -7136,8 +7209,8 @@ function bossFrame(dt, time) {
 
   if (Boss.phase === 'none' || !Boss.root && Boss.phase !== 'victory') {
     bossUpdateHud(); bossUpdateActions();
-    // keep crown attached after character switch
-    if (Boss.hasCrown && Boss.crown && player && Boss.crown.parent !== player) bossAttachCrown(Boss.crown);
+    // keep crown attached after character switch (respecting crown toggle)
+    if (isCrownEarned() && isCrownOn() && player && (!Boss.crown || Boss.crown.parent !== player)) bossAttachCrown(Boss.crown || makeVictoryCrown());
     return;
   }
   if (Boss.hasCrown && Boss.crown && player && Boss.crown.parent !== player) bossAttachCrown(Boss.crown);
@@ -7567,6 +7640,11 @@ window.__msp.resetRun = (...a) => resetRun(...a);
 window.__msp.spinSkinBits = spinSkinBits;
 window.__msp.headInfo = headInfo;
 window.__msp.makeVictoryCrown = makeVictoryCrown;
+window.__msp.toggleCrown = toggleCrown;
+window.__msp.setCrownOn = setCrownOn;
+window.__msp.isCrownOn = isCrownOn;
+window.__msp.isCrownEarned = isCrownEarned;
+window.__msp.updateCrownBtn = updateCrownBtn;
 window.__msp.bossDamage = (d, l) => bossDamage(d, l);
 window.__msp.bossBottleStun = () => bossBottleStun();
 window.__msp.bossStartVictory = (d) => bossStartVictory(d);

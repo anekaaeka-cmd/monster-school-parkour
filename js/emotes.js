@@ -1,5 +1,6 @@
 // Emotes system for Monster School Infinite Parkour (solo + co-op synced)
 import * as THREE from '../vendor/three.module.js';
+import { BUCKLE_EMOTE_ID, BUCKLE_EMOTE_DUR, applyBucklePose, detachBuckleProps, updateRocketFire, startBuckleAudio, stopBuckleAudio } from './buckle.js';
 
 export const EMOTES = [
   { id: 'wave',     ico: '👋', label: 'Wave',     dur: 2.6, loop: false },
@@ -9,7 +10,8 @@ export const EMOTES = [
   { id: 'sit',      ico: '🪑', label: 'Sit',      dur: 20,  loop: true  },
   { id: 'cheer',    ico: '🙌', label: 'Cheer',    dur: 2.8, loop: false },
   { id: 'flex',     ico: '💪', label: 'Flex',     dur: 3.0, loop: false },
-  { id: 'sleep',    ico: '😴', label: 'Sleep',    dur: 20,  loop: true  }
+  { id: 'sleep',    ico: '😴', label: 'Sleep',    dur: 20,  loop: true  },
+  { id: BUCKLE_EMOTE_ID, ico: '👟', label: 'Buckle Shoe', dur: BUCKLE_EMOTE_DUR, loop: false, onlyChar: 'Wither Skeleton' }
 ];
 
 const BY_ID = Object.fromEntries(EMOTES.map(e => [e.id, e]));
@@ -145,7 +147,11 @@ function restoreWitherArms(mesh) {
   }
 }
 
-export function applyEmotePose(mesh, emoteId, elapsed, dt) {
+export function applyEmotePose(mesh, emoteId, elapsed, dt, scene, worldPos) {
+  if (emoteId === BUCKLE_EMOTE_ID) {
+    applyBucklePose(mesh, elapsed, scene, worldPos);
+    return;
+  }
   if (!mesh || !emoteId) return;
   const parts = mesh.userData && mesh.userData.parts;
   if (!parts) return;
@@ -399,6 +405,7 @@ export function applyEmotePose(mesh, emoteId, elapsed, dt) {
 
 export function clearEmotePose(mesh) {
   if (!mesh) return;
+  detachBuckleProps(mesh);
   restoreWitherArms(mesh);
   mesh.rotation.x = 0;
   mesh.rotation.y = 0;
@@ -507,10 +514,12 @@ export function initEmotes(M, Coop) {
   const bar = document.createElement('div');
   bar.id = 'emoteBar';
   bar.className = 'hidden';
+  const emBtns = [];
   EMOTES.forEach(em => {
     const b = document.createElement('button');
     b.className = 'em-btn';
     b.dataset.id = em.id;
+    if (em.onlyChar) b.dataset.onlyChar = em.onlyChar;
     b.innerHTML = `<span>${em.ico}</span><small>${em.label}</small>`;
     b.onclick = (e) => {
       e.stopPropagation();
@@ -518,10 +527,24 @@ export function initEmotes(M, Coop) {
       setOpen(false);
     };
     bar.appendChild(b);
+    emBtns.push({ el: b, em });
   });
+  function currentCharName() {
+    const p = M.playerMesh && M.playerMesh();
+    return (p && p.userData && p.userData.name) || '';
+  }
+  function syncCharOnlyEmotes() {
+    const ch = currentCharName();
+    for (const item of emBtns) {
+      if (item.em.onlyChar) {
+        item.el.style.display = (ch === item.em.onlyChar) ? '' : 'none';
+      }
+    }
+  }
   document.body.appendChild(bar);
 
   function setOpen(v) {
+    if (v) syncCharOnlyEmotes();
     state.open = !!v;
     bar.classList.toggle('hidden', !state.open);
     btn.classList.toggle('on', state.open);
@@ -546,7 +569,17 @@ export function initEmotes(M, Coop) {
       stopLocalEmote(broadcast);
       return;
     }
+    if (def.onlyChar && currentCharName() !== def.onlyChar) {
+      M.toast && M.toast('Only ' + def.onlyChar + ' can do this emote!');
+      return;
+    }
+    if (state.active && state.active.id === BUCKLE_EMOTE_ID) stopBuckleAudio();
+    clearEmotePose(M.playerMesh && M.playerMesh());
     state.active = { id: def.id, t: 0, dur: def.dur, loop: def.loop, fxTimer: 0 };
+    if (def.id === BUCKLE_EMOTE_ID) {
+      startBuckleAudio(M);
+      G.invulnTimer = Math.max(G.invulnTimer || 0, BUCKLE_EMOTE_DUR + 1.0);
+    }
     if (M.AudioSys && M.AudioSys.sfx) {
       try { M.AudioSys.sfx('click'); } catch (e) {}
     }
@@ -558,6 +591,7 @@ export function initEmotes(M, Coop) {
 
   function stopLocalEmote(broadcast = false) {
     if (!state.active) return;
+    if (state.active.id === BUCKLE_EMOTE_ID) stopBuckleAudio();
     state.active = null;
     clearEmotePose(M.playerMesh && M.playerMesh());
     if (broadcast && Coop && Coop.active && Coop.send) {
@@ -603,12 +637,12 @@ export function initEmotes(M, Coop) {
         try {
           if (state.active) {
             const p = M.playerMesh && M.playerMesh();
-            if (p) applyEmotePose(p, state.active.id, state.active.t, 0.016);
+            if (p) applyEmotePose(p, state.active.id, state.active.t, 0.016, null, null);
           }
           if (Coop && Coop.remotes && state.remote.size) {
             state.remote.forEach((em, pid) => {
               const r = Coop.remotes.get(pid);
-              if (r && r.mesh) applyEmotePose(r.mesh, em.id, em.t, 0.016);
+              if (r && r.mesh) applyEmotePose(r.mesh, em.id, em.t, 0.016, null, null);
             });
           }
         } catch (e) { /* never break rendering */ }
@@ -632,6 +666,8 @@ export function initEmotes(M, Coop) {
     btn.classList.toggle('in-touch', isTouch);
     bar.classList.toggle('in-touch', isTouch);
     if (!playing && state.open) setOpen(false);
+    if (!playing && state.active && state.active.id === BUCKLE_EMOTE_ID) stopLocalEmote(false);
+    updateRocketFire(dt);
 
     // Local emote
     if (playing && state.active) {
@@ -639,10 +675,15 @@ export function initEmotes(M, Coop) {
       if (moving && (state.active.id === 'sit' || state.active.id === 'sleep' || state.active.id === 'bunker_dance')) {
         stopLocalEmote(true);
       } else {
-        state.active.t += dt;
+        const def = BY_ID[state.active.id];
+        if (def && def.onlyChar && currentCharName() !== def.onlyChar) {
+          stopLocalEmote(true);
+        } else {
+        if (!state.active._frozen) state.active.t += dt;
         state.active.fxTimer += dt;
+        if (state.active.id === BUCKLE_EMOTE_ID) G.invulnTimer = Math.max(G.invulnTimer || 0, 1.5);
         const p = M.playerMesh && M.playerMesh();
-        if (p) applyEmotePose(p, state.active.id, state.active.t, dt);
+        if (p) applyEmotePose(p, state.active.id, state.active.t, dt, M.scene, { x: G.x, y: G.y, z: G.z });
         if (state.active.fxTimer > 0.65) {
           state.active.fxTimer = 0;
           if (state.active.id === 'sleep' && M.spawnBurst) {
@@ -651,8 +692,9 @@ export function initEmotes(M, Coop) {
             M.spawnBurst(G.x, G.y + 1.7, G.z, 0xffe45c, 4, 2.2);
           }
         }
-        if (!state.active.loop && state.active.t >= state.active.dur) {
+        if (!state.active._frozen && !state.active.loop && state.active.t >= state.active.dur) {
           stopLocalEmote(false);
+        }
         }
       }
     }
@@ -663,7 +705,7 @@ export function initEmotes(M, Coop) {
         const r = Coop.remotes.get(pid);
         if (!r || !r.mesh) { state.remote.delete(pid); return; }
         em.t += dt;
-        applyEmotePose(r.mesh, em.id, em.t, dt);
+        applyEmotePose(r.mesh, em.id, em.t, dt, M.scene, r.root ? r.root.position : null);
         if (!em.loop && em.t >= em.dur) {
           state.remote.delete(pid);
           clearEmotePose(r.mesh);
@@ -681,5 +723,19 @@ export function initEmotes(M, Coop) {
     state
   };
   window.__mspEmotes = api;
+  window.__mspBuckleDebug = {
+    seek(t) {
+      if (!state.active || state.active.id !== BUCKLE_EMOTE_ID) {
+        state.active = { id: BUCKLE_EMOTE_ID, t: 0, dur: BUCKLE_EMOTE_DUR, loop: false, fxTimer: 0, _frozen: true };
+      }
+      state.active._frozen = true;
+      state.active.t = t;
+      const p = M.playerMesh && M.playerMesh();
+      if (p) applyEmotePose(p, BUCKLE_EMOTE_ID, t, 0.016, M.scene, { x: G.x, y: G.y, z: G.z });
+    },
+    stop() {
+      stopLocalEmote(false);
+    }
+  };
   return api;
 }

@@ -8,6 +8,7 @@ import { initArenas } from './arenas.js';
 import { initLift } from './lift.js';
 import { initBand } from './band.js';
 import { initTpMenu } from './tpmenu.js';
+import { initFireworks2027 } from './fireworks2027.js';
 
 const TOPIC_PREFIX = 'msp-anisa-v1/';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no O/0/I/1
@@ -635,7 +636,7 @@ function init(M) {
   }
 
   const ARENA_EVENTS = new Set(['bossDmg', 'bossStun', 'bossWin', 'pvpHit', 'pvpRound', 'pvpRematch', 'band', 'lift',
-    'nySnow', 'nySnowHit', 'nyGift', 'mars_boss', 'mbot', 'arrow', 'food', 'emote',
+    'nySnow', 'nySnowHit', 'nyGift', 'mars_boss', 'mbot', 'arrow', 'food', 'emote', 'fw2027',
     'class_disco', 'class_lesson', 'class_end', 'class_grade', 'class_sync_state', 'bunker_disco', 'end']);
   function onPacket(payload) {
     let m;
@@ -1253,6 +1254,7 @@ function init(M) {
   initLift(M, Coop); // player pick-up (js/lift.js)
   initBand(M, Coop); // band group dances (js/band.js)
   initTpMenu(M, Coop); // universal TP location menu (js/tpmenu.js)
+  initFireworks2027(M, Coop); // infinite 2027 fireworks (js/fireworks2027.js)
 
   // ---- co-op memes (v53): a meme button pressed by one player is heard by everyone in the room ----
   const MEME_COOLDOWN_MS = 1000;      // per player, light spam protection
