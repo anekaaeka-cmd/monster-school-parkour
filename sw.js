@@ -1,4 +1,4 @@
-const CACHE = 'msp-obby-v58';
+const CACHE = 'msp-obby-v59';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,8 @@ const ASSETS = [
   './js/arenas.js',
   './js/classroom.js',
   './js/emotes.js',
+  './js/buckle.js',
+  './js/fireworks2027.js',
   './js/afk.js',
   './js/daynight.js',
   './js/village.js',
@@ -47,6 +49,7 @@ const ASSETS = [
   './audio/wasted.mp3',
   './sounds/ms-memes/bruh.mp3',
   './sounds/ms-memes/buckle-my-shoe.mp3',
+  './sounds/ms-memes/buckle-dance.mp3',
   './sounds/ms-memes/huh-cat.mp3',
   './sounds/ms-memes/noice.mp3',
   './sounds/ms-memes/nope.mp3',
